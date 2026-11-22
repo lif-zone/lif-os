@@ -1,3 +1,4 @@
+import './node_env.js';
 import React from 'react';
 window.React = React;
 import {Buffer} from 'buffer';
