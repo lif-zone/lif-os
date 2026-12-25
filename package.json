@@ -163,6 +163,7 @@
     "husky": "^9.1.7",
     "jest": "^29.7.0",
     "jest-environment-jsdom": "^29.7.0",
+    "lif-kernel": "github:lif-zone/lif-kernel#main",
     "lint-staged": "^15.2.10",
     "lunr": "^2.3.9",
     "monaco-editor": "^0.52.0",
