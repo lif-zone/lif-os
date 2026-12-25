@@ -11,7 +11,8 @@ import {browser_open, browser_test, server_open, fetch_test,
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 4006;
 const url_base = `http://localhost:${port}`;
-const cmd = [root+'/server.js', '-p', ''+port];
+const cmd = [root+'/node_modules/lif-kernel/web/serve.js', '-p', ''+port,
+  '--no-peer'];
 
 describe('browser', function(){
   let proc, browser;
@@ -24,12 +25,12 @@ describe('browser', function(){
     browser?.close();
     proc?.kill();
   });
-  it('GET /lif-kernel/hi.js', async()=>{
-    await fetch_test({url: url_base+'/lif-kernel/hi.js', search: 'hi world'});
+  it('GET /.lif.lif-kernel/hi.js', async()=>{
+    await fetch_test({url: url_base+'/.lif.lif-kernel/hi.js',
+      search: 'hi world'});
   });
-  it('page /?/lif-os/', async function(){
+  it('page lif-os', async function(){
     this.timeout(60000);
-    await browser_test({browser, url: url_base+'/?/lif-os/',
-      search: 'My PC'});
+    await browser_test({browser, url: url_base+'/', search: 'My PC'});
   });
 });
