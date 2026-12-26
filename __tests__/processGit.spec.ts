@@ -2,11 +2,11 @@
 import fs from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { request } from "isomorphic-git/http/node";
 import processGit from "components/apps/Terminal/processGit";
 
 jest.mock("components/apps/Terminal/functions", () => ({ help: jest.fn() }));
-jest.mock("isomorphic-git/http/node", () => ({ request: jest.fn() }));
+
+const request = jest.fn();
 
 const url = "https://example.org/repo.git";
 const refs = "/info/refs?service=git-upload-pack";
@@ -23,18 +23,22 @@ const run = (...args: string[]): Promise<void> =>
   );
 
 beforeEach(() => {
+  jest.resetModules();
+  jest.doMock("isomorphic-git/http/node", () => ({ request }));
   dir = fs.mkdtempSync(join(tmpdir(), "lif-os-git-"));
   jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("proxy offline"));
 });
 
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
+  Reflect.deleteProperty(globalThis, "$lif");
   jest.restoreAllMocks();
   jest.clearAllMocks();
 });
 
-test("clone uses the CORS proxy by default", async () => {
-  await run("clone", url);
+test.each([false, true])("proxy outside LIF or forced (%s)", async (force) => {
+  if (force) Reflect.set(globalThis, "$lif", { boot: {} });
+  await run("clone", url, ...(force ? ["--no-lifnet"] : []));
   expect(fetch).toHaveBeenCalledWith(
     "https://cors.isomorphic-git.org/example.org/repo.git" + refs,
     expect.anything()
@@ -42,13 +46,39 @@ test("clone uses the CORS proxy by default", async () => {
   expect(request).not.toHaveBeenCalled();
 });
 
-test("clone --lifnet uses the Node client without a proxy", async () => {
-  jest.mocked(request).mockRejectedValueOnce(new Error("lifnet offline"));
-  await run("clone", "--lifnet", url);
-  expect(request).toHaveBeenCalledWith(
-    expect.objectContaining({ method: "GET", url: url + refs })
+test.each([false, true])(
+  "lifnet without proxy retry (forced: %s)",
+  async (force) => {
+    Reflect.set(globalThis, "$lif", { boot: {} });
+    request.mockRejectedValueOnce(new Error("lifnet offline"));
+    await run("clone", ...(force ? ["--lifnet"] : []), url);
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "GET", url: url + refs })
+    );
+    expect(print).toHaveBeenCalledWith("lifnet offline");
+    expect(fetch).not.toHaveBeenCalled();
+  }
+);
+
+test("automatic mode uses the proxy if the Node client cannot load", async () => {
+  Reflect.set(globalThis, "$lif", { boot: {} });
+  jest.doMock("isomorphic-git/http/node", () => {
+    throw new Error("missing http");
+  });
+  await run("clone", url);
+  expect(fetch).toHaveBeenCalledWith(
+    "https://cors.isomorphic-git.org/example.org/repo.git" + refs,
+    expect.anything()
   );
-  expect(print).toHaveBeenCalledWith("lifnet offline");
+});
+
+test("explicit --lifnet reports import failures without using the proxy", async () => {
+  Reflect.set(globalThis, "$lif", { boot: {} });
+  jest.doMock("isomorphic-git/http/node", () => {
+    throw new Error("missing http");
+  });
+  await run("clone", "--lifnet", url);
+  expect(print).toHaveBeenCalledWith("missing http");
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -78,7 +108,7 @@ url = ${url}
 corsProxy = https://proxy.example.org
 `;
   fs.writeFileSync(config, saved);
-  jest.mocked(request).mockRejectedValueOnce(new Error("lifnet offline"));
+  request.mockRejectedValueOnce(new Error("lifnet offline"));
   await run("fetch", "--lifnet");
   expect(request).toHaveBeenCalledWith(
     expect.objectContaining({ url: url + refs })

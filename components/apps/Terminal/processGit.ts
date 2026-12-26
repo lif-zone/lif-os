@@ -3,6 +3,7 @@ import { type FSModule } from "browserfs/dist/node/core/FS";
 import {
   type AuthCallback,
   type GitAuth,
+  type HttpClient,
   type MessageCallback,
   type ProgressCallback,
   type default as index,
@@ -41,6 +42,22 @@ export const commands: Record<string, string> = {
 type GitOptions = Record<string, unknown>;
 type GitFunction = (options: GitOptions) => Promise<string | void>;
 
+// Outside LIF, bundlers can provide their own http and https shims.
+const getLifnetHttp = async (
+  lifnet: boolean | null
+): Promise<HttpClient | undefined> => {
+  if (lifnet === false || (lifnet === null && !("$lif" in globalThis))) {
+    return undefined;
+  }
+
+  try {
+    return await import("isomorphic-git/http/node");
+  } catch (error) {
+    if (lifnet) throw error;
+    return undefined;
+  }
+};
+
 const processGit = async (
   [command, ...args]: string[],
   cd: string,
@@ -54,11 +71,8 @@ const processGit = async (
     const { default: minimist } = await import("minimist");
     const { lifnet, username, password, ...cliArgs } = minimist(args, {
       boolean: ["lifnet"],
+      default: { lifnet: null },
     }) as GitAuth & ParsedArgs;
-    if (lifnet && (username || password)) {
-      printLn("Git over lifnet does not support credentials");
-      return;
-    }
     const onAuth: AuthCallback = () => ({ password, username });
     const onMessage: MessageCallback = (message = "") =>
       printLn(`remote: ${message.trim()}`);
@@ -71,11 +85,8 @@ const processGit = async (
     };
     const options: GitOptions = {
       ...cliArgs,
-      // With undefined, isomorphic-git reuses the proxy in .git/config.
-      corsProxy: lifnet ? "" : corsProxy,
       dir: cd,
       fs,
-      onAuth: lifnet ? undefined : onAuth,
       onMessage,
       onProgress,
     };
@@ -106,9 +117,15 @@ const processGit = async (
     }
 
     try {
-      options.http = lifnet
-        ? await import("isomorphic-git/http/node")
-        : await import("isomorphic-git/http/web");
+      const http = await getLifnetHttp(lifnet);
+      if (http && (username || password)) {
+        printLn("Git over lifnet does not support credentials");
+        return;
+      }
+      options.http = http ?? (await import("isomorphic-git/http/web"));
+      // With undefined, isomorphic-git reuses the proxy in .git/config.
+      options.corsProxy = http ? "" : corsProxy;
+      options.onAuth = http ? undefined : onAuth;
       const result = await (
         git[command as keyof typeof index] as GitFunction
       )?.(options);
@@ -125,7 +142,7 @@ const processGit = async (
     }
   } else {
     help(printLn, commands);
-    printLn("Use --lifnet after the command for public repos via lifnet.");
+    printLn("Git uses lifnet when available. Use --no-lifnet for the proxy.");
   }
 };
 

@@ -179,11 +179,11 @@
 - Pipe commands together
 - Command list via `help`
 - [Git support](https://isomorphic-git.org/)
-  - By default Git uses `cors.isomorphic-git.org`. Add `--lifnet` to a command
-    to use a LIF out node instead, e.g. `git clone --lifnet https://github.com/lif-zone/lif-basic.git`
-    or `git fetch --lifnet`.
-  - Use `--lifnet` for public repositories. The out node handles HTTPS and
-    sees the Git traffic. This option does not send Git credentials.
+  - `git clone https://github.com/lif-zone/lif-basic.git` uses lifnet when
+    the LIF Node.js client loads. Otherwise Git uses `cors.isomorphic-git.org`.
+  - Use `--no-lifnet` to select the proxy or `--lifnet` to require lifnet.
+    The LIF out node handles HTTPS and sees the traffic. Use lifnet for
+    public repositories without credentials.
 - [Python support](https://pyodide.org/) (**_.py_**)
 - [WebAssembly Package Manager](https://wapm.io/)
   - Ex: `wapm cowsay moo` ([\#](https://wapm.io/package/cowsay))
