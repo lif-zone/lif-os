@@ -1,3 +1,5 @@
+// eslint-disable-next-line import/no-unassigned-import
+import "utils/polyfills";
 import { type AppProps } from "next/app";
 import { ErrorBoundary } from "components/pages/ErrorBoundary";
 import Metadata from "components/pages/Metadata";
@@ -8,8 +10,7 @@ import { ProcessProvider } from "contexts/process";
 import { SessionProvider } from "contexts/session";
 import { ViewportProvider } from "contexts/viewport";
 
-import Idx from "./index.tsx";
-const App = ({ Component, pageProps }: AppProps): React.ReactElement => (
+const App: FC<AppProps> = ({ Component: Index, pageProps }) => (
   <ViewportProvider>
     <ProcessProvider>
       <FileSystemProvider>
@@ -18,7 +19,7 @@ const App = ({ Component, pageProps }: AppProps): React.ReactElement => (
             <Metadata />
             <StyledApp>
               <MenuProvider>
-                <Idx />
+                <Index {...pageProps} />
               </MenuProvider>
             </StyledApp>
           </ErrorBoundary>
@@ -28,5 +29,4 @@ const App = ({ Component, pageProps }: AppProps): React.ReactElement => (
   </ViewportProvider>
 );
 
-                //<Component {...pageProps} />
 export default App;

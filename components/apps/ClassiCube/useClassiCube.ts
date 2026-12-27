@@ -1,23 +1,25 @@
+import { useEffect, useState } from "react";
 import { useTheme } from "styled-components";
-import { useCallback, useEffect } from "react";
 import { type ContainerHookProps } from "components/system/Apps/AppContainer";
 import useEmscriptenMount from "components/system/Files/FileManager/useEmscriptenMount";
 import { type EmscriptenFS } from "contexts/fileSystem/useAsyncFs";
-import { useProcesses } from "contexts/process";
-import { useSession } from "contexts/session";
+import { useProcess } from "contexts/process";
+import { useWindowState } from "contexts/session";
+import useIsolatedContentWindow from "hooks/useIsolatedContentWindow";
 import { TRANSITIONS_IN_MILLISECONDS } from "utils/constants";
-import { loadFiles, pxToNum } from "utils/functions";
+import { haltEvent, loadFiles, pxToNum } from "utils/functions";
 
 declare global {
   interface Window {
     CCModule: {
-      OnResize?: () => void;
       arguments: string[];
       canvas: HTMLCanvasElement;
+      OnResize?: () => void;
       postRun: (() => void)[];
       print: () => void;
       setCanvasSize?: (width: number, height: number) => void;
       setStatus: () => void;
+      windowElement: HTMLElement;
     };
   }
 }
@@ -25,64 +27,89 @@ declare global {
 const useClassiCube = ({
   containerRef,
   id,
+  loading,
   setLoading,
 }: ContainerHookProps): void => {
-  const { processes: { [id]: process } = {} } = useProcesses();
   const mountEmFs = useEmscriptenMount();
-  const {
-    windowStates: { [id]: windowState },
-  } = useSession();
-  const { size } = windowState || {};
-  const { libs } = process || {};
+  const { size } = useWindowState(id);
+  const { componentWindow, libs, maximized } = useProcess(id);
   const {
     sizes: { titleBar },
   } = useTheme();
-  const getCanvas = useCallback(
-    () =>
-      (containerRef.current as HTMLElement)?.querySelector(
-        "canvas"
-      ) as HTMLCanvasElement,
-    [containerRef]
+  const getContentWindow = useIsolatedContentWindow(
+    id,
+    containerRef,
+    undefined,
+    "canvas { height: 100%; width: 100%; }",
+    true
   );
+  const [contentWindow, setContentWindow] = useState<Window>();
 
   useEffect(() => {
-    if (size) {
-      window.CCModule.setCanvasSize?.(
-        pxToNum(size.width),
-        pxToNum(size.height) - titleBar.height
-      );
-      window.CCModule.OnResize?.();
-    }
-  }, [size, titleBar.height]);
+    const timeoutId = window.setTimeout(() => {
+      let currentSize = size;
 
-  useEffect(() => {
-    if (window.CCModule) return;
+      if (!currentSize && componentWindow) {
+        const { height, width } = componentWindow.getBoundingClientRect();
 
-    setTimeout(() => {
-      const canvas = getCanvas();
+        currentSize = { height, width };
+      }
 
-      window.CCModule = {
-        arguments: ["Singleplayer"],
-        canvas,
-        postRun: [
-          () => {
-            setLoading(false);
-            mountEmFs(window.FS as EmscriptenFS, "ClassiCube");
-          },
-          () => {
-            const { width, height } = canvas.getBoundingClientRect() || {};
-
-            canvas.width = width;
-            canvas.height = height;
-          },
-        ],
-        print: console.info,
-        setStatus: console.info,
-      };
-
-      loadFiles(libs);
+      if (currentSize) {
+        contentWindow?.CCModule.setCanvasSize?.(
+          pxToNum(currentSize.width),
+          pxToNum(currentSize.height) - titleBar.height
+        );
+        contentWindow?.CCModule.OnResize?.();
+      }
     }, TRANSITIONS_IN_MILLISECONDS.WINDOW);
-  }, [getCanvas, libs, mountEmFs, setLoading]);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [
+    componentWindow,
+    contentWindow?.CCModule,
+    // eslint-disable-next-line react/exhaustive-effect-dependencies
+    maximized,
+    size,
+    titleBar.height,
+  ]);
+
+  useEffect(() => {
+    if (loading) {
+      const newContentWindow = getContentWindow?.();
+
+      if (newContentWindow) {
+        const canvas = newContentWindow?.document.querySelector(
+          "canvas"
+        ) as HTMLCanvasElement;
+
+        canvas.addEventListener("contextmenu", haltEvent);
+
+        newContentWindow.CCModule = {
+          arguments: ["Singleplayer"],
+          canvas,
+          postRun: [
+            () => {
+              setLoading(false);
+              setContentWindow(newContentWindow);
+              mountEmFs(newContentWindow.FS as EmscriptenFS, id);
+            },
+            () => {
+              const { height, width } = canvas.getBoundingClientRect() || {};
+
+              canvas.width = width;
+              canvas.height = height;
+            },
+          ],
+          print: console.info,
+          setStatus: console.info,
+          windowElement: newContentWindow.document.body,
+        };
+
+        loadFiles(libs, undefined, undefined, undefined, newContentWindow);
+      }
+    }
+  }, [getContentWindow, id, libs, loading, mountEmFs, setLoading]);
 };
 
 export default useClassiCube;

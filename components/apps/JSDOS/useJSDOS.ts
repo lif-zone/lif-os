@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { basename, extname } from "path";
 import { type DosInstance } from "emulators-ui/dist/types/js-dos";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CAPTURED_KEYS,
   dosOptions,
@@ -9,8 +10,8 @@ import useDosCI from "components/apps/JSDOS/useDosCI";
 import { type ContainerHookProps } from "components/system/Apps/AppContainer";
 import useEmscriptenMount from "components/system/Files/FileManager/useEmscriptenMount";
 import useWindowSize from "components/system/Window/useWindowSize";
-import { useProcesses } from "contexts/process";
-import { useSession } from "contexts/session";
+import { useProcess, useProcessesActions } from "contexts/process";
+import { useForegroundId } from "contexts/session";
 import { PREVENT_SCROLL } from "utils/constants";
 import { loadFiles, pxToNum } from "utils/functions";
 
@@ -29,10 +30,10 @@ const useJSDOS = ({
   const [dosInstance, setDosInstance] = useState<DosInstance>();
   const mountEmFs = useEmscriptenMount();
   const loadingInstanceRef = useRef(false);
-  const { foregroundId } = useSession();
+  const foregroundId = useForegroundId();
   const dosCI = useDosCI(id, url, containerRef, dosInstance);
-  const { closeWithTransition, processes: { [id]: { libs = [] } = {} } = {} } =
-    useProcesses();
+  const { closeWithTransition } = useProcessesActions();
+  const { libs = [] } = useProcess(id);
 
   useEffect(() => {
     if (!dosInstance && !loadingInstanceRef.current) {
@@ -104,18 +105,21 @@ const useJSDOS = ({
       );
 
       setLoading(false);
-      mountEmFs(window.JSDOS_FS, "JS-DOS");
+      mountEmFs(
+        window.JSDOS_FS,
+        url ? `JSDOS_${basename(url, extname(url))}` : id
+      );
     }
   }, [
     closeWithTransition,
     containerRef,
     dosCI,
-    dosInstance?.layers,
     id,
     loading,
     mountEmFs,
     setLoading,
     updateWindowSize,
+    url,
   ]);
 
   useLayoutEffect(() => {

@@ -1,4 +1,5 @@
 import * as styled from "styled-components";
+import FocusRing from "styles/common/FocusRing";
 
 const GlobalStyle = styled.createGlobalStyle`
   *,
@@ -43,25 +44,43 @@ const GlobalStyle = styled.createGlobalStyle`
       content: "";
       height: 100%;
       position: absolute;
-      transition: opacity 1.25s ease-in-out;
+      transition: opacity var(--background-transition-timing, 0s) ease-in-out;
       width: 100%;
       z-index: -1;
     }
 
     &::before {
       background: var(--before-background);
-      opacity: var(--before-background-opacity);
+      opacity: var(--before-background-opacity, 0%);
     }
 
     &::after {
       background: var(--after-background);
-      opacity: var(--after-background-opacity);
+      opacity: var(--after-background-opacity, 100%);
     }
+  }
+
+  :root[data-keyboard] {
+    a[href]:focus,
+    button:focus,
+    input[type="checkbox"]:focus,
+    select:focus,
+    [role="button"]:focus,
+    [role="slider"]:focus,
+    ol[tabindex]:not(.has-selection):focus > li:first-of-type > button {
+      ${FocusRing};
+    }
+  }
+
+  /* Older Firefox draws its own dotted rectangle inside focused buttons, whose
+     border only loses its color, as removing it would resize every button */
+  button::-moz-focus-inner {
+    border-color: transparent;
   }
 
   input::selection,
   textarea::selection {
-    background-color: rgb(0, 120, 215);
+    background-color: rgb(0 120 215);
     color: #fff;
   }
 

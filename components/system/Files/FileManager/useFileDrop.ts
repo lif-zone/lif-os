@@ -1,5 +1,4 @@
-import { basename, extname, join, relative } from "path";
-import { useCallback } from "react";
+import { basename, join, relative } from "path";
 import useTransferDialog from "components/system/Dialogs/Transfer/useTransferDialog";
 import {
   getEventData,
@@ -7,20 +6,28 @@ import {
 } from "components/system/Files/FileManager/functions";
 import { type DragPosition } from "components/system/Files/FileManager/useDraggableEntries";
 import {
+  COMPLETE_ACTION,
   type CompleteAction,
   type NewPath,
-  COMPLETE_ACTION,
 } from "components/system/Files/FileManager/useFolder";
-import { useFileSystem } from "contexts/fileSystem";
-import { useProcesses } from "contexts/process";
-import { useSession } from "contexts/session";
+import { useFileSystemActions } from "contexts/fileSystem";
+import { getProcess, useProcessesActions } from "contexts/process";
+import {
+  useIconPositions,
+  useSessionActions,
+  useSortOrder,
+} from "contexts/session";
 import {
   DESKTOP_PATH,
   MOUNTABLE_EXTENSIONS,
   PREVENT_SCROLL,
 } from "utils/constants";
-import { getExtension, haltEvent, updateIconPositions } from "utils/functions";
-import { useProcessesRef } from "hooks/useProcessesRef";
+import {
+  getExtension,
+  getIteratedNames,
+  haltEvent,
+  updateIconPositions,
+} from "utils/functions";
 
 export type FileDrop = {
   onDragLeave?: (event: DragEvent | React.DragEvent<HTMLElement>) => void;
@@ -45,52 +52,55 @@ const useFileDrop = ({
   onDragOver,
   updatePositions,
 }: FileDropProps): FileDrop => {
-  const { url } = useProcesses();
-  const processesRef = useProcessesRef();
-  const { iconPositions, sortOrders, setIconPositions } = useSession();
-  const { exists, mkdirRecursive, updateFolder, writeFile } = useFileSystem();
-  const updateProcessUrl = useCallback(
-    async (
-      filePath: string,
-      fileData?: Buffer,
-      completeAction?: CompleteAction
-    ): Promise<string> => {
-      if (id) {
-        if (fileData) {
-          const tempPath = join(DESKTOP_PATH, filePath);
+  const { url } = useProcessesActions();
+  const { setIconPositions } = useSessionActions();
+  const iconPositions = useIconPositions();
+  const [sortOrder] = useSortOrder(directory);
+  const { exists, mkdirRecursive, updateFolder, writeFile } =
+    useFileSystemActions();
+  const updateProcessUrl = async (
+    filePath: string,
+    fileData?: Buffer,
+    completeAction?: CompleteAction
+  ): Promise<string> => {
+    if (id) {
+      if (fileData) {
+        const tempPath = join(DESKTOP_PATH, filePath);
 
-          await mkdirRecursive(DESKTOP_PATH);
+        await mkdirRecursive(DESKTOP_PATH);
 
-          if (await writeFile(tempPath, fileData, true)) {
-            if (completeAction === COMPLETE_ACTION.UPDATE_URL) {
-              url(id, tempPath);
-            }
-            updateFolder(DESKTOP_PATH, filePath);
-
-            return basename(tempPath);
+        if (await writeFile(tempPath, fileData, true)) {
+          if (completeAction === COMPLETE_ACTION.UPDATE_URL) {
+            url(id, tempPath);
           }
-        } else if (completeAction === COMPLETE_ACTION.UPDATE_URL) {
-          url(id, filePath);
+          updateFolder(DESKTOP_PATH, filePath);
+
+          return basename(tempPath);
         }
+      } else if (completeAction === COMPLETE_ACTION.UPDATE_URL) {
+        url(id, filePath);
+      }
+    }
+
+    return "";
+  };
+  const { openTransferDialog } = useTransferDialog();
+  const onDragOverThenHaltEvent = (
+    event: DragEvent | React.DragEvent<HTMLElement>
+  ): void => {
+    onDragOver?.(event);
+    haltEvent(event);
+  };
+  const onDrop = (event: DragEvent | React.DragEvent<HTMLElement>): void => {
+    if (MOUNTABLE_EXTENSIONS.has(getExtension(directory))) return;
+
+    if (event.target instanceof HTMLElement) {
+      if (event.target.closest(".focus-within")?.contains(event.target)) {
+        return;
       }
 
-      return "";
-    },
-    [id, mkdirRecursive, updateFolder, url, writeFile]
-  );
-  const { openTransferDialog } = useTransferDialog();
-
-  return {
-    onDragLeave,
-    onDragOver: (event) => {
-      onDragOver?.(event);
-      haltEvent(event);
-    },
-    onDrop: (event) => {
-      if (MOUNTABLE_EXTENSIONS.has(getExtension(directory))) return;
-
-      if (updatePositions && event.target instanceof HTMLElement) {
-        const { files, text } = getEventData(event as React.DragEvent);
+      if (updatePositions) {
+        const { files, text } = getEventData(event);
 
         if (files.length === 0 && text === "") return;
 
@@ -131,40 +141,18 @@ const useFileDrop = ({
               .filter(Boolean);
           }
 
-          fileEntries = await Promise.all(
-            fileEntries.map(async (fileEntry) => {
-              let entryIteration = `${directory}/${fileEntry}`;
-
-              if (
-                !iconPositions[entryIteration] ||
-                !(await exists(entryIteration))
-              ) {
-                return fileEntry;
-              }
-
-              let iteration = 0;
-
-              do {
-                iteration += 1;
-                entryIteration = `${directory}/${basename(
-                  fileEntry,
-                  extname(fileEntry)
-                )} (${iteration})${extname(fileEntry)}`;
-              } while (
-                iconPositions[entryIteration] &&
-                // eslint-disable-next-line no-await-in-loop
-                (await exists(entryIteration))
-              );
-
-              return basename(entryIteration);
-            })
+          fileEntries = await getIteratedNames(
+            fileEntries,
+            directory,
+            iconPositions,
+            exists
           );
 
           updateIconPositions(
             directory,
             event.target as HTMLElement,
             iconPositions,
-            sortOrders,
+            sortOrder,
             dragPosition,
             fileEntries,
             setIconPositions,
@@ -174,21 +162,27 @@ const useFileDrop = ({
 
         checkUpdatableIcons();
       }
+    }
 
-      const hasUpdateId = typeof id === "string";
+    const hasUpdateId = typeof id === "string";
 
-      if (hasUpdateId && !updatePositions && directory === DESKTOP_PATH) {
-        processesRef.current[id]?.componentWindow?.focus(PREVENT_SCROLL);
-      }
+    if (hasUpdateId && !updatePositions && directory === DESKTOP_PATH) {
+      getProcess(id)?.componentWindow?.focus(PREVENT_SCROLL);
+    }
 
-      handleFileInputEvent(
-        event as React.DragEvent,
-        callback || updateProcessUrl,
-        directory,
-        openTransferDialog,
-        hasUpdateId
-      );
-    },
+    handleFileInputEvent(
+      event as React.DragEvent,
+      callback || updateProcessUrl,
+      directory,
+      openTransferDialog,
+      hasUpdateId
+    );
+  };
+
+  return {
+    onDragLeave,
+    onDragOver: onDragOverThenHaltEvent,
+    onDrop,
   };
 };
 

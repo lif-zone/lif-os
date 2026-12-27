@@ -13,6 +13,16 @@ const StyledSuggestions = styled.ol`
     position: relative;
     width: 100%;
 
+    > button {
+      background-color: transparent;
+      color: inherit;
+      font-family: inherit;
+      height: 100%;
+      position: relative;
+      text-align: left;
+      width: 100%;
+    }
+
     figure {
       display: flex;
       padding: 9px 16px;
@@ -29,7 +39,7 @@ const StyledSuggestions = styled.ol`
     }
 
     &::before {
-      border-top: 1px solid rgba(80, 80, 80, 55%);
+      border-top: 1px solid rgb(80 80 80 / 55%);
       content: "";
       height: 100%;
       position: absolute;
@@ -43,7 +53,7 @@ const StyledSuggestions = styled.ol`
     }
 
     &:hover {
-      background-color: rgba(80, 80, 80, 75%);
+      background-color: rgb(80 80 80 / 75%);
 
       &::before {
         border: none;

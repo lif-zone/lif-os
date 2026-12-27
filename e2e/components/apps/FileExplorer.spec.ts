@@ -1,8 +1,10 @@
 import { dirname, extname } from "path";
 import { expect, test } from "@playwright/test";
+import { UNKNOWN_ICON } from "components/system/Files/FileManager/icons";
 import {
   BASE_APP_FAVICON,
   BASE_APP_TITLE,
+  CLIPBOARD_WRITE_HEADLESS_NOT_SUPPORTED_BROWSERS,
   DESKTOP_SELECTOR,
   DRAG_HEADLESS_NOT_SUPPORTED_BROWSERS,
   FILE_EXPLORER_COLUMN_HEIGHT,
@@ -18,10 +20,12 @@ import {
   TEST_APP_TITLE,
   TEST_APP_TITLE_TEXT,
   TEST_DESKTOP_FILE,
+  TEST_IMAGE_NAME,
   TEST_ROOT_ARCHIVE,
   TEST_ROOT_FILE,
   TEST_ROOT_FILE_2,
   TEST_ROOT_FILE_ALT_APP,
+  TEST_ROOT_FILE_COPY,
   TEST_ROOT_FILE_DEFAULT_APP,
   TEST_ROOT_FILE_TEXT,
   TEST_ROOT_FILE_TOOLTIP,
@@ -40,6 +44,7 @@ import {
   clickFileExplorerNavButton,
   clickFileExplorerSearchBox,
   clickFirstDesktopEntry,
+  closePage,
   contextMenuEntryIsHidden,
   contextMenuEntryIsVisible,
   contextMenuHasCount,
@@ -47,7 +52,6 @@ import {
   contextMenuIsVisible,
   desktopEntryIsHidden,
   desktopEntryIsVisible,
-  didCaptureConsoleLogs,
   disableWallpaper,
   dragDesktopEntryToFileExplorer,
   dragFileExplorerEntryToDesktop,
@@ -62,6 +66,7 @@ import {
   filterMenuItems,
   focusOnWindow,
   loadApp,
+  mockSaveFilePicker,
   pageHasIcon,
   pageHasTitle,
   pressFileExplorerAddressBarKeys,
@@ -70,15 +75,16 @@ import {
   typeInFileExplorerAddressBar,
   typeInFileExplorerSearchBox,
   windowAnimationIsFinished,
-  windowTitlebarTextIsVisible,
   windowsAreVisible,
+  windowTitlebarTextIsVisible,
 } from "e2e/functions";
 
-test.beforeEach(captureConsoleLogs);
+test.beforeEach(captureConsoleLogs());
 test.beforeEach(disableWallpaper);
-test.beforeEach(async ({ page }) => loadApp({ page }, { app: "FileExplorer" }));
+test.beforeEach(async ({ page }) => loadApp({ app: "FileExplorer" })({ page }));
 test.beforeEach(windowsAreVisible);
 test.beforeEach(fileExplorerEntriesAreVisible);
+test.afterEach(closePage);
 
 test("has address bar", async ({ page }) => {
   await fileExplorerAddressBarHasValue(TEST_APP_TITLE, { page });
@@ -143,6 +149,13 @@ test.describe("has files & folders", () => {
 
     test("can download", async ({ page }) => {
       const downloadPromise = page.waitForEvent("download");
+      const supportsSaveFilePicker = await page.evaluate(
+        () => typeof window.showSaveFilePicker === "function"
+      );
+
+      if (supportsSaveFilePicker) {
+        await mockSaveFilePicker({ page }, TEST_ROOT_FILE_TEXT);
+      }
 
       await clickContextMenuEntry(/^Download$/, { page });
 
@@ -232,6 +245,51 @@ test.describe("has files & folders", () => {
     });
   });
 
+  test("can paste from filesystem", async ({ page }) => {
+    await page.keyboard.press("Control+KeyV");
+    await fileExplorerEntryIsHidden(TEST_ROOT_FILE_COPY, { page });
+
+    await clickFileExplorerEntry(TEST_ROOT_FILE, { page });
+    await page.keyboard.press("Control+KeyC");
+    await fileExplorerEntryIsHidden(TEST_ROOT_FILE_COPY, { page });
+
+    await clickFileExplorer({ page }, false, WINDOW_RESIZE_HANDLE_WIDTH / 2, 0);
+    await page.keyboard.press("Control+KeyV");
+    await fileExplorerEntryIsVisible(TEST_ROOT_FILE_COPY, { page });
+  });
+
+  test("can paste from clipboard", async ({
+    browserName,
+    context,
+    headless,
+    page,
+  }) => {
+    test.skip(
+      headless &&
+        CLIPBOARD_WRITE_HEADLESS_NOT_SUPPORTED_BROWSERS.has(browserName),
+      "no headless clipboard write support"
+    );
+
+    await page.keyboard.press("Control+KeyV");
+    await fileExplorerEntryIsHidden(TEST_IMAGE_NAME, { page });
+
+    await context.grantPermissions(["clipboard-write"]);
+    await page.evaluate(
+      async ([icon]) =>
+        navigator.clipboard.write([
+          new ClipboardItem({
+            "image/png": await (await fetch(icon)).blob(),
+          }),
+        ]),
+      [UNKNOWN_ICON]
+    );
+
+    await fileExplorerEntryIsHidden(TEST_IMAGE_NAME, { page });
+
+    await page.keyboard.press("Control+KeyV");
+    await fileExplorerEntryIsVisible(TEST_IMAGE_NAME, { page });
+  });
+
   test("can rename via F2", async ({ page }) => {
     await clickFileExplorerEntry(TEST_ROOT_FILE, { page });
     await pressFileExplorerEntryKeys(TEST_ROOT_FILE, "F2", { page });
@@ -255,18 +313,18 @@ test.describe("has files & folders", () => {
     await expect(entryInfo).toContainText(/^\d+ items$/);
     await expect(selectedInfo).toContainText(/^1 item selected|\d{3} bytes$/);
 
-    expect(
-      await page.locator(FILE_EXPLORER_ENTRIES_FOCUSED_SELECTOR).count()
-    ).toEqual(1);
+    await expect(
+      page.locator(FILE_EXPLORER_ENTRIES_FOCUSED_SELECTOR)
+    ).toHaveCount(1);
 
     await page.keyboard.down("Control");
     await clickFileExplorerEntry(TEST_ROOT_FILE_2, { page });
 
     await expect(selectedInfo).toContainText(/^2 items selected|\d{3} KB$/);
 
-    expect(
-      await page.locator(FILE_EXPLORER_ENTRIES_FOCUSED_SELECTOR).count()
-    ).toEqual(2);
+    await expect(
+      page.locator(FILE_EXPLORER_ENTRIES_FOCUSED_SELECTOR)
+    ).toHaveCount(2);
   });
 
   test("has tooltip", async ({ page }) => {
@@ -353,8 +411,8 @@ test.describe("has files & folders", () => {
     await fileExplorerEntryIsHidden(TEST_DESKTOP_FILE, { page });
     await desktopEntryIsVisible(TEST_DESKTOP_FILE, { page });
     await dragDesktopEntryToFileExplorer(TEST_DESKTOP_FILE, { page });
-    await desktopEntryIsHidden(TEST_DESKTOP_FILE, { page });
     await fileExplorerEntryIsVisible(TEST_DESKTOP_FILE, { page });
+    await desktopEntryIsHidden(TEST_DESKTOP_FILE, { page });
   });
 });
 
@@ -462,6 +520,14 @@ test.describe("has navigation", () => {
     await clickContextMenuEntry(/^My PC$/, { page });
     await windowTitlebarTextIsVisible(/^My PC$/, { page });
   });
-});
 
-test.afterEach(didCaptureConsoleLogs);
+  test("can blur via desktop click after navigation", async ({ page }) => {
+    await pageHasTitle(`System - ${BASE_APP_TITLE}`, { page });
+
+    const { width = 0 } =
+      (await page.locator(DESKTOP_SELECTOR).boundingBox()) || {};
+
+    await clickDesktop({ page }, false, width - 25, 25);
+    await pageHasTitle(BASE_APP_TITLE, { page });
+  });
+});

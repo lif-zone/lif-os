@@ -11,16 +11,22 @@ import { preloadLibs } from "utils/functions";
 const setProcessSettings =
   (processId: string, settings: Partial<Process>) =>
   (currentProcesses: Processes): Processes => {
-    const { ...newProcesses } = currentProcesses;
+    const current = currentProcesses[processId];
 
-    if (newProcesses[processId]) {
-      newProcesses[processId] = {
-        ...newProcesses[processId],
-        ...settings,
-      };
+    // A ref callback can run again with the same element on every render.
+    if (
+      !current ||
+      (Object.keys(settings) as (keyof Process)[]).every((key) =>
+        Object.is(current[key], settings[key])
+      )
+    ) {
+      return currentProcesses;
     }
 
-    return newProcesses;
+    return {
+      ...currentProcesses,
+      [processId]: { ...current, ...settings },
+    };
   };
 
 export const closeProcess =
@@ -96,10 +102,10 @@ export const openProcess =
   };
 
 export const maximizeProcess =
-  (processId: string) =>
+  (processId: string, maximized?: boolean) =>
   (currentProcesses: Processes): Processes =>
     setProcessSettings(processId, {
-      maximized: !currentProcesses[processId]?.maximized,
+      maximized: maximized ?? !currentProcesses[processId]?.maximized,
     })(currentProcesses);
 
 export const minimizeProcess =

@@ -1,9 +1,10 @@
-import { useEffect } from "react";
 import { type Media } from "mediainfo.js";
+import { useEffect } from "react";
 import {
-  type PropertiesMetaData,
   type MetaData,
+  type PropertiesMetaData,
 } from "components/system/Dialogs/Properties";
+import { MILLISECONDS_IN_SECOND } from "utils/constants";
 import { analyzeFileToObject } from "utils/mediainfo";
 
 const FILTER_KEYS = new Set([
@@ -21,7 +22,7 @@ const FILTER_KEYS = new Set([
 const withLeadingZero = (value: number): string =>
   value.toString().padStart(2, "0");
 
-const maybeConvertValue = (key: string, value: number): string | number => {
+const maybeConvertValue = (key: string, value: number): number | string => {
   if (key === "Duration") {
     const hours = Math.floor(value / 3600);
     const minutes = Math.floor((value - hours * 3600) / 60);
@@ -31,7 +32,7 @@ const maybeConvertValue = (key: string, value: number): string | number => {
   }
 
   if (key === "OverallBitRate" || key === "BitRate") {
-    return `${Math.floor(value / 1000)}kbps`;
+    return `${Math.floor(value / MILLISECONDS_IN_SECOND)}kbps`;
   }
 
   if (key === "FrameRate") {
@@ -42,17 +43,16 @@ const maybeConvertValue = (key: string, value: number): string | number => {
 };
 
 const convertToMetaData = (mediaTypeData?: Media): MetaData =>
-  mediaTypeData?.track?.reduce(
-    (data, track) => ({
-      ...data,
-      [track["@type"]]: Object.fromEntries(
+  Object.fromEntries(
+    (mediaTypeData?.track ?? []).map((track) => [
+      track["@type"],
+      Object.fromEntries(
         [...Object.entries(track), ...Object.entries(track.extra || {})]
           .filter(([key]) => !FILTER_KEYS.has(key))
           .map(([key, value]) => [key, maybeConvertValue(key, value as number)])
       ),
-    }),
-    {}
-  ) || {};
+    ])
+  );
 
 const useMediaType = (
   fileData: Buffer | undefined,

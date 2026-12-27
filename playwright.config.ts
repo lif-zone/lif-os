@@ -1,17 +1,41 @@
-import { type PlaywrightTestConfig, devices } from "@playwright/test";
+import { devices, type PlaywrightTestConfig } from "@playwright/test";
 
+const OVERRIDE_URL = "";
 const { CI, PORT = 3000 } = process.env;
+
 const {
   "Desktop Chrome": chrome,
   "Desktop Firefox": firefox,
   "Desktop Safari": safari,
 } = devices;
-const baseURL = `http://localhost:${PORT}`;
+const baseURL = OVERRIDE_URL || `http://localhost:${PORT}`;
 const config: PlaywrightTestConfig = {
   fullyParallel: true,
   projects: [
-    { name: "chromium", use: chrome },
-    { name: "firefox", use: firefox },
+    {
+      name: "chromium",
+      use: CI
+        ? chrome
+        : {
+            ...chrome,
+            launchOptions: {
+              args: ["--enable-gpu", "--use-gl=angle", "--mute-audio"],
+            },
+          },
+    },
+    {
+      name: "firefox",
+      use: CI
+        ? firefox
+        : {
+            ...firefox,
+            launchOptions: {
+              firefoxUserPrefs: {
+                "media.volume_scale": "0.0",
+              },
+            },
+          },
+    },
     { name: "webkit", use: safari },
   ],
   reporter: [["list"], ["html", { open: CI ? "never" : "always" }]],
@@ -23,11 +47,11 @@ const config: PlaywrightTestConfig = {
     video: "retain-on-failure",
   },
   webServer: {
-    command: CI ? "yarn serve" : "yarn dev",
-    url: baseURL,
+    command: OVERRIDE_URL ? "" : CI ? "yarn serve-orig" : "yarn dev",
+    reuseExistingServer: Boolean(OVERRIDE_URL),
+    url: OVERRIDE_URL || baseURL,
   },
   workers: CI ? 1 : undefined,
 };
 
-// ts-prune-ignore-next
 export default config;

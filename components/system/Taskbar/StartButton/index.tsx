@@ -1,58 +1,60 @@
-import { useCallback, useRef, useState } from "react";
+import {
+  importStartMenu,
+  START_BUTTON_TITLE,
+} from "components/system/Taskbar/functions";
 import StartButtonIcon from "components/system/Taskbar/StartButton/StartButtonIcon";
 import StyledTaskbarButton from "components/system/Taskbar/StyledTaskbarButton";
-import { START_BUTTON_TITLE } from "components/system/Taskbar/functions";
 import useTaskbarContextMenu from "components/system/Taskbar/useTaskbarContextMenu";
-import { DIV_BUTTON_PROPS } from "utils/constants";
+import { useMenuPreload } from "hooks/useMenuPreload";
+import { CLICK_FOCUSABLE_ELEMENT } from "utils/constants";
 import { label, preloadImage } from "utils/functions";
+import { loadSpawnFly } from "utils/loaders";
 
 type StartButtonProps = {
   startMenuVisible: boolean;
   toggleStartMenu: (showMenu?: boolean) => void;
 };
 
+const preloadStartMenu = async (): Promise<void> => {
+  const preloadedStartMenu = importStartMenu();
+  const { default: startMenuIcons } =
+    (await import("public/.index/startMenuIcons.json")) || {};
+
+  startMenuIcons?.forEach((icon) => preloadImage(icon));
+
+  await preloadedStartMenu;
+};
+
 const StartButton: FC<StartButtonProps> = ({
   startMenuVisible,
   toggleStartMenu,
 }) => {
-  const [preloaded, setPreloaded] = useState(false);
-  const initalizedPreload = useRef(false);
-  const preloadIcons = useCallback(async (): Promise<void> => {
-    if (initalizedPreload.current) return;
-    initalizedPreload.current = true;
+  const onClick = async ({
+    ctrlKey,
+    shiftKey,
+  }: React.MouseEvent): Promise<void> => {
+    toggleStartMenu();
 
-    const startMenuIcons = (await import("public/.index/startMenuIcons.json",
-      {with: {type: 'json'}}))
-      .default;
+    if (ctrlKey && shiftKey) {
+      const { spawnFly } = await loadSpawnFly();
 
-    startMenuIcons?.forEach((icon) => preloadImage(icon));
-
-    setPreloaded(true);
-  }, []);
-  const onClick = useCallback(
-    async ({ ctrlKey, shiftKey }: React.MouseEvent): Promise<void> => {
-      if (!preloaded) preloadIcons();
-
-      toggleStartMenu();
-
-      if (ctrlKey && shiftKey) {
-        const { spawnSheep } = await import("utils/spawnSheep");
-
-        spawnSheep();
-      }
-    },
-    [preloadIcons, preloaded, toggleStartMenu]
-  );
+      await spawnFly();
+    }
+  };
 
   return (
     <StyledTaskbarButton
       $active={startMenuVisible}
+      aria-expanded={startMenuVisible}
+      aria-haspopup="dialog"
+      aria-keyshortcuts="Shift+Escape"
+      {...(startMenuVisible && { "aria-controls": "startMenu" })}
       onClick={onClick}
-      onMouseOver={preloaded ? undefined : preloadIcons}
       $highlight
-      {...DIV_BUTTON_PROPS}
+      {...CLICK_FOCUSABLE_ELEMENT}
       {...label(START_BUTTON_TITLE)}
       {...useTaskbarContextMenu(true)}
+      {...useMenuPreload(preloadStartMenu)}
     >
       <StartButtonIcon />
     </StyledTaskbarButton>

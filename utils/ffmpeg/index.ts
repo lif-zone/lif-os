@@ -1,33 +1,40 @@
 import { basename, dirname, extname, join } from "path";
-import {
-  type FFmpegTranscodeFile,
-  type IFFmpegInstance,
-  type IFFmpegLog,
-} from "utils/ffmpeg/types";
-import { loadFiles } from "utils/functions";
+import { type FFmpeg } from "@ffmpeg/ffmpeg";
+import { type FFmpegTranscodeFile } from "utils/ffmpeg/types";
+import { fetchBlob } from "utils/functions";
 
-const getFFmpeg = async (
-  printLn?: (message: string) => void
-): Promise<IFFmpegInstance> => {
-  if (!window.FFmpeg) {
-    await loadFiles(["/Program Files/ffmpeg/ffmpeg.min.js"]);
-  }
+let coreUrls: Promise<string[]> | undefined;
 
-  if (window.FFmpeg) {
-    window.FFmpegInstance?.exit();
-    window.FFmpegInstance = window.FFmpeg.createFFmpeg({
-      corePath: `${window.location.origin}/Program Files/ffmpeg/ffmpeg-core.js`,
-      log: true,
-      logger: ({ message }: IFFmpegLog) => {
-        printLn?.(message);
-        console.info(message);
-      },
-      mainName: "main",
-    });
-    await window.FFmpegInstance.load();
-  }
+// Conversions started together would otherwise each download the core, and
+// the browser can fail one of those while caching the other
+const getCoreUrls = (): Promise<string[]> => {
+  coreUrls ??= Promise.all(
+    ["/System/ffmpeg/ffmpeg-core.js", "/System/ffmpeg/ffmpeg-core.wasm"].map(
+      async (url) => URL.createObjectURL(await fetchBlob(url))
+    )
+  ).catch((error: unknown) => {
+    coreUrls = undefined;
 
-  return window.FFmpegInstance;
+    throw error;
+  });
+
+  return coreUrls;
+};
+
+export const getFFmpeg = async (
+  printLn: (message: string) => void = console.info
+): Promise<FFmpeg> => {
+  const [{ FFmpeg: CreateFFmpeg }, [coreURL, wasmURL]] = await Promise.all([
+    import("@ffmpeg/ffmpeg"),
+    getCoreUrls(),
+  ]);
+  const ffmpeg = new CreateFFmpeg();
+
+  ffmpeg.on("log", ({ message }) => printLn(message));
+
+  await ffmpeg.load({ coreURL, wasmURL });
+
+  return ffmpeg;
 };
 
 export const transcode = async (
@@ -38,20 +45,24 @@ export const transcode = async (
   const ffmpeg = await getFFmpeg(printLn);
   const returnFiles: FFmpegTranscodeFile[] = [];
 
-  await Promise.all(
-    files.map(async ([fileName, fileData]) => {
-      const baseName = basename(fileName);
-      const newName = `${basename(fileName, extname(fileName))}.${extension}`;
+  try {
+    await Promise.all(
+      files.map(async ([fileName, fileData]) => {
+        const baseName = basename(fileName);
+        const newName = `${basename(fileName, extname(fileName))}.${extension}`;
 
-      ffmpeg.FS("writeFile", baseName, fileData);
-      await ffmpeg.run("-i", baseName, newName);
+        await ffmpeg.writeFile(baseName, fileData);
+        await ffmpeg.exec(["-i", baseName, newName]);
 
-      returnFiles.push([
-        join(dirname(fileName), newName),
-        Buffer.from(ffmpeg.FS("readFile", newName) as Uint8Array),
-      ]);
-    })
-  );
+        returnFiles.push([
+          join(dirname(fileName), newName),
+          Buffer.from((await ffmpeg.readFile(newName)) as Uint8Array),
+        ]);
+      })
+    );
+  } finally {
+    ffmpeg.terminate();
+  }
 
   return returnFiles;
 };

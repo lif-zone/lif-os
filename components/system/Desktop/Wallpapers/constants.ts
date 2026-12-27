@@ -1,6 +1,6 @@
 import {
-  type WallpaperMenuItem,
   type WallpaperFunc,
+  type WallpaperMenuItem,
 } from "components/system/Desktop/Wallpapers/types";
 import { type WallpaperFit } from "contexts/session/types";
 
@@ -14,10 +14,11 @@ export const bgPositionSize: Record<WallpaperFit, string> = {
 
 export const WALLPAPER_PATHS: Record<
   string,
-  () => Promise<{ default: WallpaperFunc }>
+  () => Promise<{ default: WallpaperFunc; libs?: string[] }>
 > = {
   COASTAL_LANDSCAPE: () =>
     import("components/system/Desktop/Wallpapers/ShaderToy/CoastalLandscape"),
+  GALAXY: () => import("components/system/Desktop/Wallpapers/Galaxy"),
   HEXELLS: () => import("components/system/Desktop/Wallpapers/hexells"),
   MATRIX: () => import("components/system/Desktop/Wallpapers/Matrix"),
   STABLE_DIFFUSION: () =>
@@ -25,23 +26,35 @@ export const WALLPAPER_PATHS: Record<
   VANTA: () => import("components/system/Desktop/Wallpapers/vantaWaves"),
 };
 
-export const WALLPAPER_WORKERS: Record<string, (info?: string) => Worker> = {
+export const WALLPAPER_WORKERS: Record<string, () => Worker> = {
   COASTAL_LANDSCAPE: (): Worker =>
-    new Worker("components/system/Desktop/Wallpapers/ShaderToy/CoastalLandscape/wallpaper.worker",
-      { name: "Wallpaper (Coastal Landscape)", type: 'module' }
+    new Worker(
+      new URL(
+        "ShaderToy/CoastalLandscape/wallpaper.worker.ts",
+        import.meta.url
+      ),
+      { name: "Wallpaper (Coastal Landscape)", type: "module" }
     ),
+  GALAXY: (): Worker =>
+    new Worker(new URL("Galaxy/wallpaper.worker.ts", import.meta.url), {
+      name: "Wallpaper (Galaxy)",
+      type: "module",
+    }),
   HEXELLS: (): Worker =>
-    new Worker("components/system/Desktop/Wallpapers/hexells/wallpaper.worker",
-      { name: "Wallpaper (Hexells)", type: 'module' }
-    ),
+    new Worker(new URL("hexells/wallpaper.worker.ts", import.meta.url), {
+      name: "Wallpaper (Hexells)",
+      type: "module",
+    }),
   STABLE_DIFFUSION: (): Worker =>
-    new Worker("components/apps/StableDiffusion/sd.worker",
-      { name: "Wallpaper (Stable Diffusion)", type: 'module'}
+    new Worker(
+      new URL("../../../apps/StableDiffusion/sd.worker.ts", import.meta.url),
+      { name: "Wallpaper (Stable Diffusion)", type: "module" }
     ),
-  VANTA: (info?: string): Worker =>
-    new Worker("components/system/Desktop/Wallpapers/vantaWaves/wallpaper.worker",
-      { name: `Wallpaper (Vanta Waves)${info ? ` [${info}]` : ""}`, type: 'module'}
-    ),
+  VANTA: (): Worker =>
+    new Worker(new URL("vantaWaves/wallpaper.worker.ts", import.meta.url), {
+      name: "Wallpaper (Vanta Waves)",
+      type: "module",
+    }),
 };
 
 export const WALLPAPER_WORKER_NAMES = Object.keys(WALLPAPER_WORKERS);
@@ -50,12 +63,22 @@ export const REDUCED_MOTION_PERCENT = 0.1;
 
 export const WALLPAPER_MENU: WallpaperMenuItem[] = [
   {
+    id: "ART_INSTITUTE_OF_CHICAGO",
+    name: "Art Institute of Chicago",
+  },
+  {
+    hasAlt: false,
     id: "COASTAL_LANDSCAPE",
     name: "Coastal Landscape",
   },
   {
+    hasAlt: false,
     id: "HEXELLS",
     name: "Hexells",
+  },
+  {
+    id: "LOREM_PICSUM",
+    name: "Lorem Picsum",
   },
   {
     id: "MATRIX 2D",
@@ -66,15 +89,23 @@ export const WALLPAPER_MENU: WallpaperMenuItem[] = [
     name: "Matrix (3D)",
   },
   {
+    id: "MET_MUSEUM",
+    name: "Metropolitan Museum of Art",
+  },
+  {
+    id: "GALAXY",
+    name: "Milky Way",
+  },
+  {
     id: "APOD",
     name: "NASA APOD",
-    startsWith: true,
   },
   {
     id: "SLIDESHOW",
     name: "Picture Slideshow",
   },
   {
+    hasAlt: false,
     id: "STABLE_DIFFUSION",
     name: "Stable Diffusion (beta)",
     requiresWebGPU: true,
@@ -82,14 +113,15 @@ export const WALLPAPER_MENU: WallpaperMenuItem[] = [
   {
     id: "VANTA",
     name: "Vanta Waves",
-    startsWith: true,
   },
 ];
 
-export const BASE_CANVAS_SELECTOR = ":scope > canvas";
+export const BASE_CANVAS_SELECTOR = ":scope > canvas:not(#desktop-fly)";
 
 export const BASE_VIDEO_SELECTOR = ":scope > video";
 
 export const STABLE_DIFFUSION_DELAY_IN_MIN = 10;
 
 export const PRELOAD_ID = "preloadWallpaper";
+
+export const MAX_RETRIES = 5;

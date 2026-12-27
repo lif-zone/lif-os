@@ -1,8 +1,9 @@
-import type * as Monaco from "monaco-editor/esm/vs/editor/editor.api";
+import type * as Monaco from "monaco-editor";
 import { type ComponentProcessProps } from "components/system/Apps/RenderComponent";
 import {
   type FileReaders,
   type ObjectReaders,
+  type Operation,
 } from "components/system/Dialogs/Transfer/useTransferDialog";
 import { type Size } from "components/system/Window/RndWindow/useResizable";
 
@@ -12,14 +13,18 @@ type BrowserProcessArguments = {
 
 type DialogProcessArguments = {
   fileReaders?: FileReaders | ObjectReaders;
+  operation?: Operation;
   progress?: number;
   shortcutPath?: string;
 };
 
 type MediaPlayerProcessArguments = {
+  mute?: () => void;
+  muted?: boolean;
   pause?: () => void;
-  paused?: (callback?: (paused: boolean) => void) => boolean;
+  paused?: boolean;
   play?: () => void;
+  unmute?: () => void;
 };
 
 type MonacoProcessArguments = {
@@ -34,7 +39,7 @@ type PdfProcessArguments = {
   subTitle?: string;
 };
 
-export type RelativePosition = {
+type RelativePosition = {
   bottom?: number;
   left?: number;
   right?: number;
@@ -44,16 +49,20 @@ export type RelativePosition = {
 type BaseProcessArguments = {
   allowResizing?: boolean;
   autoSizing?: boolean;
+  backgroundBlur?: string;
   backgroundColor?: string;
   dependantLibs?: string[];
   hideMaximizeButton?: boolean;
   hideMinimizeButton?: boolean;
+  hidePeek?: boolean;
   hideTaskbarEntry?: boolean;
   hideTitlebar?: boolean;
   hideTitlebarIcon?: boolean;
   initialRelativePosition?: RelativePosition;
+  isLightBg?: boolean;
   libs?: string[];
   lockAspectRatio?: boolean;
+  peekImage?: string;
   url?: string;
 };
 
@@ -72,8 +81,8 @@ export type ProcessElements = {
 
 export type Process = ProcessArguments &
   ProcessElements & {
-    Component: React.ComponentType<ComponentProcessProps>;
     closing?: boolean;
+    Component: React.ComponentType<ComponentProcessProps>;
     defaultSize?: Size;
     dialogProcess?: boolean;
     hasWindow?: boolean;

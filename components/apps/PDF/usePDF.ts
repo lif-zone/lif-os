@@ -1,19 +1,15 @@
 import { basename } from "path";
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  type PDFWorker,
-  type PDFDocumentProxy,
-} from "pdfjs-dist/types/src/display/api";
 import type * as PdfjsLib from "pdfjs-dist";
-import { type MetadataInfo } from "components/apps/PDF/types";
-import { type ContainerHookProps } from "components/system/Apps/AppContainer";
-import useTitle from "components/system/Window/useTitle";
-import { useFileSystem } from "contexts/fileSystem";
-import { useProcesses } from "contexts/process";
 import {
-  BASE_2D_CONTEXT_OPTIONS,
-  DEFAULT_INTERSECTION_OPTIONS,
-} from "utils/constants";
+  type PDFDocumentProxy,
+  type PDFWorker,
+} from "pdfjs-dist/types/src/display/api";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { type MetadataInfo } from "components/apps/PDF/types";
+import useTitle from "components/system/Window/useTitle";
+import { useFileSystemActions } from "contexts/fileSystem";
+import { useProcess, useProcessesActions } from "contexts/process";
+import { BASE_2D_CONTEXT_OPTIONS } from "utils/constants";
 import { loadFiles } from "utils/functions";
 
 export const scales = [
@@ -34,61 +30,67 @@ const getInitialScale = (windowWidth = 0, canvasWidth = 0): number => {
   return minScaleIndex > 0 ? scales[minScaleIndex - 1] : 1;
 };
 
-const usePDF = ({
-  containerRef,
-  id,
-  setLoading,
-  url,
-}: ContainerHookProps): void => {
-  const { readFile } = useFileSystem();
-  const {
-    argument,
-    processes: { [id]: process } = {},
-    url: setUrl,
-  } = useProcesses();
-  const { libs = [], scale } = process || {};
+const usePDF = (
+  id: string,
+  containerRef: RefObject<HTMLDivElement | null>
+): HTMLCanvasElement[] => {
+  const { readFile } = useFileSystemActions();
+  const { argument, url: setUrl } = useProcessesActions();
+  const { libs = [], scale, url: processUrl } = useProcess(id);
   const [pages, setPages] = useState<HTMLCanvasElement[]>([]);
-  const pdfWorker = useRef<PDFWorker | null>(null);
-  const renderPage = useCallback(
-    async (
-      pageNumber: number,
-      doc: PDFDocumentProxy
-    ): Promise<HTMLCanvasElement> => {
-      const canvas = document.createElement("canvas");
-      const canvasContext = canvas.getContext(
-        "2d",
-        BASE_2D_CONTEXT_OPTIONS
-      ) as CanvasRenderingContext2D;
-      const page = await doc.getPage(pageNumber);
-      let viewport: PdfjsLib.PageViewport;
+  const pdfWorker = useRef<null | PDFWorker>(null);
+  const renderPage = async (
+    pageNumber: number,
+    doc: PDFDocumentProxy
+  ): Promise<HTMLCanvasElement> => {
+    const canvas = document.createElement("canvas");
+    const canvasContext = canvas.getContext(
+      "2d",
+      BASE_2D_CONTEXT_OPTIONS
+    ) as CanvasRenderingContext2D;
+    const page = await doc.getPage(pageNumber);
+    let viewport: PdfjsLib.PageViewport;
 
-      if (scale) {
-        viewport = page.getViewport({ scale });
-      } else {
-        const pageWidth = page.getViewport().viewBox[2];
-        const initialScale = getInitialScale(
-          containerRef.current?.clientWidth,
-          pageWidth
-        );
+    if (scale) {
+      viewport = page.getViewport({ scale });
+    } else {
+      const pageWidth = page.getViewport().viewBox[2];
+      const initialScale = getInitialScale(
+        containerRef.current?.clientWidth,
+        pageWidth
+      );
 
-        argument(id, "scale", initialScale);
+      argument(id, "scale", initialScale);
 
-        viewport = page.getViewport({ scale: initialScale });
-      }
+      viewport = page.getViewport({ scale: initialScale });
+    }
 
-      canvas.height = viewport.height;
-      canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    canvas.width = viewport.width;
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", `Page ${pageNumber}`);
 
-      await page.render({ canvasContext, viewport }).promise;
+    await page.render({ canvas, canvasContext, viewport }).promise;
 
-      return canvas;
-    },
-    [argument, containerRef, id, scale]
-  );
+    return canvas;
+  };
   const { prependFileToTitle } = useTitle(id);
+  const currentUrlRef = useRef("");
   const renderingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const renderPages = useCallback(async (): Promise<void> => {
+  const resetApp = (): void => {
+    abortControllerRef.current?.abort();
+    pdfWorker.current?.destroy();
+
+    argument(id, "rendering", false);
+    renderingRef.current = false;
+
+    if (containerRef.current) {
+      // eslint-disable-next-line no-param-reassign
+      containerRef.current.scrollTop = 0;
+    }
+  };
+  const renderPages = async (url: string): Promise<void> => {
     if (containerRef.current) {
       setPages([]);
 
@@ -101,30 +103,44 @@ const usePDF = ({
 
           // eslint-disable-next-line no-param-reassign
           containerRef.current.scrollTop = 0;
-          setLoading(true);
 
           const fileData = await readFile(url);
 
           if (fileData.length === 0) throw new Error("File is empty");
 
-          const loader = window.pdfjsLib.getDocument(fileData);
+          const loader = window.pdfjsLib.getDocument({ data: fileData });
           const doc = await loader.promise;
           const { info } = await doc.getMetadata();
 
-          pdfWorker.current = loader._worker as PDFWorker;
+          pdfWorker.current = (
+            loader as unknown as { _worker: PDFWorker }
+          )._worker;
 
-          argument(id, "subTitle", (info as MetadataInfo).Title);
+          const { Title } = info as MetadataInfo;
+
+          argument(id, "subTitle", Title);
           argument(id, "count", doc.numPages);
-          prependFileToTitle(basename(url));
+          prependFileToTitle(Title || basename(url));
 
           abortControllerRef.current = new AbortController();
 
           for (let i = 0; i < doc.numPages; i += 1) {
-            if (abortControllerRef.current.signal.aborted) break;
-            if (i === 1) setLoading(false);
+            if (
+              abortControllerRef.current.signal.aborted ||
+              url !== currentUrlRef.current
+            ) {
+              break;
+            }
 
             // eslint-disable-next-line no-await-in-loop
             const page = await renderPage(i + 1, doc);
+
+            if (
+              abortControllerRef.current.signal.aborted ||
+              url !== currentUrlRef.current
+            ) {
+              break;
+            }
 
             setPages((currentPages) => [...currentPages, page]);
           }
@@ -139,18 +155,7 @@ const usePDF = ({
         prependFileToTitle("");
       }
     }
-
-    setLoading(false);
-  }, [
-    argument,
-    containerRef,
-    id,
-    prependFileToTitle,
-    readFile,
-    renderPage,
-    setLoading,
-    url,
-  ]);
+  };
 
   useEffect(() => {
     loadFiles(libs).then(() => {
@@ -158,52 +163,27 @@ const usePDF = ({
         window.pdfjsLib.GlobalWorkerOptions.workerSrc =
           "/Program Files/PDF.js/pdf.worker.js";
 
-        renderPages().catch(() => {
-          setUrl(id, "");
-          setLoading(false);
-          argument(id, "rendering", false);
-          renderingRef.current = false;
-        });
+        if (processUrl) {
+          renderPages(processUrl).catch(() => {
+            setUrl(id, "");
+            argument(id, "rendering", false);
+            renderingRef.current = false;
+          });
+        }
       }
     });
-  }, [argument, id, libs, renderPages, setLoading, setUrl]);
+  }, [argument, id, libs, processUrl, renderPages, setUrl]);
+
+  useEffect(() => resetApp, [resetApp]);
 
   useEffect(() => {
-    const ol = containerRef.current?.querySelector(
-      "ol.pages"
-    ) as HTMLOListElement;
-
-    if (ol) {
-      [...ol.children].forEach((li) => li.remove());
-
-      pages?.forEach((page, pageNumber) => {
-        const li = document.createElement("li");
-        const observer = new IntersectionObserver(
-          (entries) =>
-            entries.forEach(({ isIntersecting }) => {
-              if (isIntersecting) argument(id, "page", pageNumber + 1);
-            }),
-          {
-            root: containerRef.current,
-            ...DEFAULT_INTERSECTION_OPTIONS,
-          }
-        );
-
-        li.append(page);
-        ol.append(li);
-
-        observer.observe(li);
-      });
+    if (processUrl && currentUrlRef.current !== processUrl) {
+      currentUrlRef.current = processUrl;
+      resetApp();
     }
-  }, [argument, containerRef, id, pages]);
+  }, [resetApp, processUrl]);
 
-  useEffect(
-    () => () => {
-      abortControllerRef.current?.abort();
-      pdfWorker.current?.destroy();
-    },
-    []
-  );
+  return pages;
 };
 
 export default usePDF;

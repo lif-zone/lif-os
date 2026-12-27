@@ -2,7 +2,7 @@ import matrixConfig from "components/system/Desktop/Wallpapers/Matrix/config";
 import { type WallpaperConfig } from "components/system/Desktop/Wallpapers/types";
 import { loadFiles } from "utils/functions";
 
-const libs = ["/System/Matrix/js/regl/main.js"];
+export const libs = ["/System/Matrix/js/regl/main.js"];
 
 declare global {
   interface Window {
@@ -15,7 +15,7 @@ declare global {
 
 const Matrix = async (
   el?: HTMLElement | null,
-  config: WallpaperConfig = {} as WallpaperConfig
+  config: WallpaperConfig = {}
 ): Promise<void> => {
   if (!el) return;
 
@@ -23,6 +23,7 @@ const Matrix = async (
 
   canvas.height = window.innerHeight;
   canvas.width = window.innerWidth;
+  canvas.setAttribute("aria-hidden", "true");
 
   el.append(canvas);
 

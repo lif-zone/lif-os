@@ -9,27 +9,29 @@ import {
   clickDesktop,
   clickStartButton,
   clickStartMenuEntry,
+  closePage,
   contextMenuEntryIsVisible,
   contextMenuHasCount,
   desktopEntriesAreVisible,
-  didCaptureConsoleLogs,
   disableWallpaper,
   loadApp,
   pressDesktopKeys,
   searchMenuIsHidden,
   searchMenuIsVisible,
   startMenuContextIsOpen,
+  startMenuEntryHasIcon,
   startMenuEntryIsVisible,
   startMenuIsHidden,
   startMenuIsVisible,
   startMenuSidebarEntryIsVisible,
 } from "e2e/functions";
 
-test.beforeEach(captureConsoleLogs);
+test.beforeEach(captureConsoleLogs());
 test.beforeEach(disableWallpaper);
-test.beforeEach(loadApp);
+test.beforeEach(loadApp());
 test.beforeEach(async ({ page }) => clickStartButton({ page }));
 test.beforeEach(startMenuIsVisible);
+test.afterEach(closePage);
 
 test.describe("has sidebar", () => {
   test("has buttons", async ({ page }) => {
@@ -93,6 +95,8 @@ test.describe("has files", () => {
     for (const label of START_MENU_APPS) {
       // eslint-disable-next-line no-await-in-loop
       await startMenuEntryIsVisible(label, { page });
+      // eslint-disable-next-line no-await-in-loop
+      await startMenuEntryHasIcon(label, { page });
     }
   });
 
@@ -134,5 +138,3 @@ test.describe("can close", () => {
     await searchMenuIsVisible({ page });
   });
 });
-
-test.afterEach(didCaptureConsoleLogs);

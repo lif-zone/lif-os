@@ -1,28 +1,41 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTheme } from "styled-components";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { measureText } from "components/system/Files/FileEntry/functions";
-import StyledClock from "components/system/Taskbar/Clock/StyledClock";
 import { type LocaleTimeDate } from "components/system/Taskbar/Clock/functions";
+import StyledClock from "components/system/Taskbar/Clock/StyledClock";
 import useClockContextMenu from "components/system/Taskbar/Clock/useClockContextMenu";
+import { importCalendar } from "components/system/Taskbar/functions";
 import { type Size } from "components/system/Window/RndWindow/useResizable";
-import { useSession } from "contexts/session";
+import { useClockSource } from "contexts/session";
+import { useMenuPreload } from "hooks/useMenuPreload";
 import useWorker from "hooks/useWorker";
 import {
+  CLICK_FOCUSABLE_ELEMENT,
   CLOCK_CANVAS_BASE_WIDTH,
-  FOCUSABLE_ELEMENT,
   ONE_TIME_PASSIVE_EVENT,
   TASKBAR_HEIGHT,
 } from "utils/constants";
-import { createOffscreenCanvas } from "utils/functions";
+import {
+  createOffscreenCanvas,
+  hasOffscreenCanvasSupport,
+} from "utils/functions";
 
-type ClockWorkerResponse = LocaleTimeDate | "source";
-
-const ClockSourceMap = {
-  local: "Local",
-  ntp: "Server",
-};
+type ClockWorkerResponse = "source" | LocaleTimeDate;
 
 const EASTER_EGG_CLICK_COUNT = 7;
+
+const SECONDS = /:\d{2}(?=\D*$)/;
+
+// Screen readers say a focused name again whenever it changes, so it only
+// changes each minute
+const clockLabel = (time: string): string =>
+  `System Clock, ${time.replace(SECONDS, "")}`;
 
 const LARGEST_CLOCK_TEXT = "44:44:44 AM";
 
@@ -59,13 +72,22 @@ const easterEggOnClick: React.MouseEventHandler<HTMLElement> = async ({
 };
 
 type ClockProps = {
+  calendarVisible: boolean;
   hasAI: boolean;
   setClockWidth: React.Dispatch<React.SetStateAction<number>>;
   toggleCalendar: () => void;
   width: number;
 };
 
+// The worker is rebuilt on clock source changes via useWorker's onMessage dep
+const clockWorkerInit = (): Worker =>
+  new Worker(new URL("clock.worker.ts", import.meta.url), {
+    name: "Clock",
+    type: "module",
+  });
+
 const Clock: FC<ClockProps> = ({
+  calendarVisible,
   hasAI,
   setClockWidth,
   toggleCalendar,
@@ -75,24 +97,24 @@ const Clock: FC<ClockProps> = ({
     Object.create(null) as LocaleTimeDate
   );
   const { date, time } = now;
-  const { clockSource } = useSession();
-  const clockWorkerInit = useCallback(
-    () =>
-      new Worker("components/system/Taskbar/Clock/clock.worker",
-        { name: `Clock (${ClockSourceMap[clockSource]})`, type: 'module' }
-      ),
-    [clockSource]
-  );
-  const offScreenClockCanvas = useRef<OffscreenCanvas>();
-  const supportsOffscreenCanvas = useMemo(
-    () => typeof window !== "undefined" && "OffscreenCanvas" in window,
-    []
-  );
+  const clockSource = useClockSource();
+  const offScreenClockCanvas = useRef<OffscreenCanvas>(undefined);
+  const clockButtonRef = useRef<HTMLButtonElement | null>(null);
+  const supportsOffscreenCanvas = hasOffscreenCanvasSupport();
   const updateTime = useCallback(
-    ({ data, target: clockWorker }: MessageEvent<ClockWorkerResponse>) => {
+    ({
+      data,
+      target: clockWorker,
+    }: MessageEvent<ClockWorkerResponse>): void => {
       if (data === "source") {
         (clockWorker as Worker).postMessage(clockSource);
       } else {
+        // The offscreen canvas path skips re-rendering on time changes, so
+        // the accessible name must be kept current imperatively
+        clockButtonRef.current?.setAttribute(
+          "aria-label",
+          clockLabel(data.time)
+        );
         setNow((currentNow) =>
           !offScreenClockCanvas.current || currentNow.date !== data.date
             ? data
@@ -118,7 +140,7 @@ const Clock: FC<ClockProps> = ({
     },
   } = useTheme();
   const getMeasuredWidth = useCallback(
-    () =>
+    (): number =>
       Math.min(
         Math.max(
           CLOCK_CANVAS_BASE_WIDTH,
@@ -128,51 +150,51 @@ const Clock: FC<ClockProps> = ({
       ),
     [fontSize, systemFont]
   );
-  const clockCallbackRef = useCallback(
-    (clockContainer: HTMLDivElement | null) => {
-      if (
-        !offScreenClockCanvas.current &&
-        currentWorker.current &&
-        clockContainer instanceof HTMLDivElement
-      ) {
-        [...clockContainer.children].forEach((element) => element.remove());
+  const onClockClick = (event: React.MouseEvent<HTMLElement>): void => {
+    easterEggOnClick(event);
+    toggleCalendar();
+  };
+  const menuPreloadHandler = useMenuPreload(importCalendar);
 
-        clockSize.current.width = getMeasuredWidth();
-        setClockWidth(clockSize.current.width);
+  // Runs on each tick so the canvas is recreated after a clock source change
+  useLayoutEffect(() => {
+    const clockContainer = clockButtonRef.current;
 
-        offScreenClockCanvas.current = createOffscreenCanvas(
-          clockContainer,
-          window.devicePixelRatio,
-          clockSize.current
-        );
+    if (
+      !offScreenClockCanvas.current &&
+      currentWorker.current &&
+      clockContainer instanceof HTMLButtonElement
+    ) {
+      [...clockContainer.children].forEach((element) => element.remove());
 
-        currentWorker.current.postMessage(
-          {
-            canvas: offScreenClockCanvas.current,
-            devicePixelRatio: window.devicePixelRatio,
-          },
-          [offScreenClockCanvas.current]
-        );
-      }
-    },
-    // NOTE: Need `now` in the dependency array to ensure the clock is updated
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [currentWorker, now]
-  );
-  const onClockClick = useCallback(
-    (event: React.MouseEvent<HTMLElement>) => {
-      easterEggOnClick(event);
-      toggleCalendar();
-    },
-    [toggleCalendar]
-  );
+      clockSize.current.width = getMeasuredWidth();
+      setClockWidth(clockSize.current.width);
+
+      offScreenClockCanvas.current = createOffscreenCanvas(
+        clockContainer,
+        window.devicePixelRatio,
+        clockSize.current
+      );
+
+      currentWorker.current.postMessage(
+        {
+          canvas: offScreenClockCanvas.current,
+          devicePixelRatio: window.devicePixelRatio,
+        },
+        [offScreenClockCanvas.current]
+      );
+    }
+    // eslint-disable-next-line react/exhaustive-effect-dependencies
+  }, [currentWorker, getMeasuredWidth, now, setClockWidth]);
 
   useEffect(() => {
     offScreenClockCanvas.current = undefined;
-    // eslint-disable-next-line react-hooks-addons/no-unused-deps
+    // eslint-disable-next-line react/exhaustive-effect-dependencies
   }, [clockSource]);
 
   useEffect(() => {
+    const controller = new AbortController();
+
     if (supportsOffscreenCanvas) {
       const monitorPixelRatio = (): void =>
         window
@@ -186,11 +208,13 @@ const Clock: FC<ClockProps> = ({
               });
               monitorPixelRatio();
             },
-            ONE_TIME_PASSIVE_EVENT
+            { ...ONE_TIME_PASSIVE_EVENT, signal: controller.signal }
           );
 
       monitorPixelRatio();
     } else setClockWidth(getMeasuredWidth());
+
+    return () => controller.abort();
   }, [currentWorker, getMeasuredWidth, setClockWidth, supportsOffscreenCanvas]);
 
   // eslint-disable-next-line unicorn/no-null
@@ -198,20 +222,24 @@ const Clock: FC<ClockProps> = ({
 
   return (
     <StyledClock
-      ref={supportsOffscreenCanvas ? clockCallbackRef : undefined}
+      ref={supportsOffscreenCanvas ? clockButtonRef : undefined}
       $hasAI={hasAI}
       $width={width}
-      aria-label="Clock"
+      aria-expanded={calendarVisible}
+      aria-haspopup="dialog"
+      aria-label={clockLabel(time)}
+      id="clock"
+      {...(calendarVisible && { "aria-controls": "calendar" })}
       onClick={onClockClick}
-      role="timer"
+      {...CLICK_FOCUSABLE_ELEMENT}
       title={date}
       suppressHydrationWarning
       {...clockContextMenu}
-      {...FOCUSABLE_ELEMENT}
+      {...menuPreloadHandler}
     >
       {supportsOffscreenCanvas ? undefined : time}
     </StyledClock>
   );
 };
 
-export default memo(Clock);
+export default Clock;

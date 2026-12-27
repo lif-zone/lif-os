@@ -1,6 +1,10 @@
-import { forwardRef, memo, useEffect, useMemo, useState } from "react";
+import { basename } from "path";
+import { useEffect, useState } from "react";
 import styled from "styled-components";
-import { SUPPORTED_ICON_PIXEL_RATIOS } from "utils/constants";
+import {
+  MAX_RES_ICON_OVERRIDE,
+  SUPPORTED_ICON_PIXEL_RATIOS,
+} from "utils/constants";
 import {
   cleanUpBufferUrl,
   createFallbackSrcSet,
@@ -17,6 +21,8 @@ export type IconProps = {
   $moving?: boolean;
   displaySize?: number;
   imgSize: number;
+  singleSrc?: boolean;
+  src?: string;
 };
 
 type StyledIconProps = Pick<IconProps, "$eager" | "$moving"> & {
@@ -30,7 +36,7 @@ const StyledIcon = styled.img.attrs<StyledIconProps>(
   ({ $eager = false, $height, $width }) => ({
     decoding: "async",
     draggable: false,
-    fetchpriority: $eager ? "high" : undefined,
+    fetchPriority: $eager ? "high" : undefined,
     height: $height,
     loading: $eager ? "eager" : "lazy",
     width: $width,
@@ -49,32 +55,75 @@ const StyledIcon = styled.img.attrs<StyledIconProps>(
   visibility: ${({ $loaded }) => ($loaded ? "visible" : "hidden")};
 `;
 
-const Icon = forwardRef<
-  HTMLImageElement,
-  IconProps & React.ImgHTMLAttributes<HTMLImageElement>
->((props, ref) => {
-  const [loaded, setLoaded] = useState(false);
-  const { displaySize = 0, imgSize = 0, src = "", ...componentProps } = props;
-  const isDynamic = isDynamicIcon(src);
-  const imgSrc = useMemo(
-    () =>
-      isDynamic && !supportsWebp()
-        ? src.replace(getExtension(src), ".png")
-        : src,
-    [isDynamic, src]
-  );
-  const srcExt = getExtension(imgSrc);
-  const dimensionProps = useMemo(() => {
-    const size = displaySize > imgSize ? imgSize : displaySize || imgSize;
-    const $offset = displaySize > imgSize ? `${displaySize - imgSize}px` : 0;
+const supportedPixelRatios = new Map<string, number[]>();
 
-    return {
-      $height: size,
-      $offset,
-      $width: size,
-    };
-  }, [displaySize, imgSize]);
+const getSupportedPixelRatios = (
+  imagePath: string,
+  extension: string
+): number[] => {
+  if (supportedPixelRatios.has(imagePath)) {
+    const cachedEntry = supportedPixelRatios.get(imagePath);
+
+    if (cachedEntry) return cachedEntry;
+  }
+
+  let ratios = SUPPORTED_ICON_PIXEL_RATIOS;
+  const iconOverride = MAX_RES_ICON_OVERRIDE[basename(imagePath, extension)];
+
+  if (iconOverride) {
+    const [expectedSize, maxIconSize] = iconOverride;
+
+    if (expectedSize && maxIconSize) {
+      const maxRatio = Math.floor(maxIconSize / expectedSize);
+
+      ratios = SUPPORTED_ICON_PIXEL_RATIOS.filter((ratio) => ratio <= maxRatio);
+    }
+  }
+
+  supportedPixelRatios.set(imagePath, ratios);
+
+  return ratios;
+};
+
+const Icon: FCWithRef<
+  HTMLImageElement,
+  IconProps & Omit<React.ImgHTMLAttributes<HTMLImageElement>, "src">
+> = ({
+  alt = "",
+  displaySize = 0,
+  imgSize = 0,
+  onLoad,
+  ref,
+  singleSrc = false,
+  src = "",
+  ...componentProps
+}) => {
+  const [loaded, setLoaded] = useState(false);
+  const size = displaySize > imgSize ? imgSize : displaySize || imgSize;
+  const dimensionProps = {
+    $height: size,
+    $offset: displaySize > imgSize ? `${displaySize - imgSize}px` : 0,
+    $width: size,
+  };
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
+  const onError: React.ReactEventHandler<HTMLImageElement> = ({ target }) => {
+    const { currentSrc = "" } = (target as HTMLImageElement) || {};
+    let pathname = "";
+
+    try {
+      pathname = new URL(currentSrc).pathname;
+    } catch {
+      // Ignore failure to log failed url
+    }
+
+    if (pathname && !failedUrls.includes(pathname)) {
+      setFailedUrls((currentFailedUrls) => [...currentFailedUrls, pathname]);
+    }
+  };
+  const onLoadHandler: React.ReactEventHandler<HTMLImageElement> = (event) => {
+    setLoaded(true);
+    onLoad?.(event);
+  };
 
   useEffect(
     () => () => {
@@ -83,45 +132,16 @@ const Icon = forwardRef<
     [loaded, src]
   );
 
-  const RenderedIcon = (
-    <StyledIcon
-      ref={ref}
-      $loaded={loaded}
-      onError={({ target }) => {
-        const { currentSrc = "" } = (target as HTMLImageElement) || {};
-
-        try {
-          const { pathname } = new URL(currentSrc);
-
-          if (pathname && !failedUrls.includes(pathname)) {
-            setFailedUrls((currentFailedUrls) => [
-              ...currentFailedUrls,
-              pathname,
-            ]);
-          }
-        } catch {
-          // Ignore failure to log failed url
-        }
-      }}
-      onLoad={() => setLoaded(true)}
-      src={isDynamic ? imageSrc(imgSrc, imgSize, 1, srcExt) : src || undefined}
-      srcSet={
-        isDynamic
-          ? imageSrcs(imgSrc, imgSize, srcExt, failedUrls) ||
-            (failedUrls.length === 0
-              ? ""
-              : createFallbackSrcSet(imgSrc, failedUrls))
-          : undefined
-      }
-      {...componentProps}
-      {...dimensionProps}
-    />
-  );
+  const isDynamic = isDynamicIcon(src);
+  const imgSrc =
+    isDynamic && !supportsWebp() ? src.replace(getExtension(src), ".png") : src;
+  const srcExt = getExtension(imgSrc);
 
   return (
     <picture>
-      {isDynamic &&
-        SUPPORTED_ICON_PIXEL_RATIOS.map((ratio) => {
+      {!singleSrc &&
+        isDynamic &&
+        getSupportedPixelRatios(imgSrc, srcExt).map((ratio) => {
           const srcSet = imageSrc(imgSrc, imgSize, ratio, srcExt);
           const mediaRatio = ratio - 0.99;
 
@@ -146,9 +166,28 @@ const Icon = forwardRef<
             />
           );
         })}
-      {RenderedIcon}
+      <StyledIcon
+        ref={ref}
+        $loaded={loaded}
+        alt={alt}
+        onError={onError}
+        onLoad={onLoadHandler}
+        src={
+          isDynamic ? imageSrc(imgSrc, imgSize, 1, srcExt) : src || undefined
+        }
+        srcSet={
+          !singleSrc && isDynamic
+            ? imageSrcs(imgSrc, imgSize, srcExt, failedUrls) ||
+              (failedUrls.length === 0
+                ? ""
+                : createFallbackSrcSet(imgSrc, failedUrls))
+            : undefined
+        }
+        {...componentProps}
+        {...dimensionProps}
+      />
     </picture>
   );
-});
+};
 
-export default memo(Icon);
+export default Icon;

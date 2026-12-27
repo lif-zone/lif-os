@@ -5,7 +5,14 @@ type StyledProfileProps = {
 };
 
 const StyledProfile = styled.figure<StyledProfileProps>`
+  > button {
+    display: flex;
+    place-items: center;
+  }
+
+  > button,
   > div {
+    background-color: transparent;
     cursor: ${({ $clickable }) => ($clickable ? "pointer" : "default")};
     position: relative;
 
@@ -25,7 +32,6 @@ const StyledProfile = styled.figure<StyledProfileProps>`
         fill: #000;
         height: 18px;
         left: -2px;
-        max-height: auto;
         max-width: 18px;
         min-height: auto;
         min-width: 18px;

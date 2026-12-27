@@ -20,10 +20,11 @@ export const DEFAULT_ASCENDING = true;
 
 export const DEFAULT_CLOCK_SOURCE: ClockSource = "local";
 
+export const DEFAULT_CLOSE_EFFECT = "None";
+
 export const DEFAULT_THEME: ThemeName = "defaultTheme";
 
 export const DEFAULT_WALLPAPER = "/Users/Public/Pictures/wallpaper_hola.jpg";
-//export const DEFAULT_WALLPAPER = "VANTA";
 
 export const DEFAULT_WALLPAPER_FIT: WallpaperFit = "fill";
 
@@ -44,11 +45,9 @@ export const DEFAULT_MAPPED_NAME = "Share";
 
 export const FOCUSABLE_ELEMENT = { tabIndex: -1 };
 
-export const DIV_BUTTON_PROPS = {
-  as: "div",
-  role: "button",
-  ...FOCUSABLE_ELEMENT,
-};
+// WebKit only mouse-focuses elements carrying an explicit tabindex, so any
+// button whose popup closes on blur needs one to keep click-to-focus uniform
+export const CLICK_FOCUSABLE_ELEMENT = { tabIndex: 0 };
 
 export const FS_HANDLES = "FileSystemAccessHandles";
 
@@ -72,6 +71,9 @@ export const ICON_GIF_FPS = 24;
 
 export const PEEK_MAX_WIDTH = 200;
 
+// Windows' default mouse hover time, which taskbar thumbnails wait for
+export const PEEK_DELAY_MS = 400;
+
 export const LIST_VIEW_ANIMATION = {
   animate: { opacity: 1 },
   initial: { opacity: 0 },
@@ -83,6 +85,7 @@ export const HEIF_IMAGE_FORMATS = new Set([
   ".heics",
   ".heif",
   ".heifs",
+  ".hif",
   ".avci",
   ".avcs",
 ]);
@@ -97,14 +100,10 @@ export const TIFF_IMAGE_FORMATS = new Set([
 
 export const CLIPBOARD_FILE_EXTENSIONS = new Set([".jpeg", ".jpg", ".png"]);
 
-export const IMAGE_FILE_EXTENSIONS = new Set([
-  ...HEIF_IMAGE_FORMATS,
-  ...TIFF_IMAGE_FORMATS,
-  ".ani",
+export const NATIVE_IMAGE_FORMATS = new Set([
   ".apng",
   ".avif",
   ".bmp",
-  ".cur",
   ".gif",
   ".ico",
   ".jfif",
@@ -112,14 +111,22 @@ export const IMAGE_FILE_EXTENSIONS = new Set([
   ".jpe",
   ".jpeg",
   ".jpg",
-  ".jxl",
   ".pjp",
   ".pjpeg",
   ".png",
   ".svg",
-  ".qoi",
   ".webp",
   ".xbm",
+]);
+
+export const IMAGE_FILE_EXTENSIONS = new Set([
+  ...NATIVE_IMAGE_FORMATS,
+  ...HEIF_IMAGE_FORMATS,
+  ...TIFF_IMAGE_FORMATS,
+  ".ani",
+  ".cur",
+  ".jxl",
+  ".qoi",
 ]);
 
 export const UNSUPPORTED_SLIDESHOW_EXTENSIONS = new Set([
@@ -159,13 +166,21 @@ export const EDITABLE_IMAGE_FILE_EXTENSIONS = new Set([
 
 export const MENU_SEPERATOR = { seperator: true };
 
+export const SYSTEM_MENU = "System";
+
 export const MILLISECONDS_IN_SECOND = 1000;
 
 export const MILLISECONDS_IN_MINUTE = 60000;
 
+export const MILLISECONDS_IN_HOUR = 3600000;
+
 export const MILLISECONDS_IN_DAY = 86400000;
 
-export const MOUNTABLE_EXTENSIONS = new Set([".iso", ".jsdos", ".wsz", ".zip"]);
+export const ZIP_EXTENSIONS = new Set([".jsdos", ".pk3", ".wsz", ".zip"]);
+
+export const MOUNTABLE_EXTENSIONS = new Set([".iso", ...ZIP_EXTENSIONS]);
+
+export const MOUNTABLE_FS_TYPES = new Set(["FileSystemAccess", "HTTPRequest"]);
 
 export const SPREADSHEET_FORMATS = [
   ".csv",
@@ -206,6 +221,12 @@ export const DESKTOP_PATH = `${HOME}/Desktop`;
 
 export const START_MENU_PATH = `${HOME}/Start Menu`;
 
+export const AI_PROMPT_EVENT = "aiprompt";
+
+export const AI_TITLE = "Talos";
+
+export const AI_WINDOW_ID = "ai-chat-window";
+
 export const SYSTEM_SHORTCUT_DIRECTORIES = new Set([DESKTOP_PATH]);
 
 export const TRANSITIONS_IN_MILLISECONDS = {
@@ -233,11 +254,21 @@ export const DEFAULT_INTERSECTION_OPTIONS: IntersectionObserverInit = {
   threshold: 0,
 };
 
-export const AUDIO_FILE_EXTENSIONS = new Set([".aac", ".oga", ".wav"]);
+export const AUDIO_FILE_EXTENSIONS = new Set([
+  ".aac",
+  ".flac",
+  ".m4a",
+  ".oga",
+  ".wav",
+]);
 
 export const AUDIO_PLAYLIST_EXTENSIONS = new Set([".asx", ".m3u", ".pls"]);
 
+export const DECODED_VIDEO_FILE_EXTENSIONS = new Set([".avi", ".divx"]);
+
 export const VIDEO_FILE_EXTENSIONS = new Set([
+  ".3gp",
+  ".f4v",
   ".m4v",
   ".mkv",
   ".mov",
@@ -250,13 +281,14 @@ export const VIDEO_FILE_EXTENSIONS = new Set([
 
 export const DYNAMIC_PREFIX = ["nostr:"];
 
+export const EXTENSIONS_WITH_ICON = new Set([".ani", ".cur", ".exe", ".ico"]);
+
 export const DYNAMIC_EXTENSION = new Set([
   ...AUDIO_FILE_EXTENSIONS,
   ...AUDIO_PLAYLIST_EXTENSIONS,
   ...IMAGE_FILE_EXTENSIONS,
   ...TIFF_IMAGE_FORMATS,
   ...VIDEO_FILE_EXTENSIONS,
-  ".ani",
   ".exe",
   ".mp3",
   ".sav",
@@ -335,6 +367,8 @@ export const SUPPORTED_ICON_SIZES = [16, 32, 48, 96, 144];
 
 export const MAX_ICON_SIZE = 144;
 
+export const MAX_THUMBNAIL_FILE_SIZE = 1048576; // 1 MB
+
 export const DEFAULT_TEXT_FILE_SAVE_PATH = `${DESKTOP_PATH}/Untitled.txt`;
 
 export const DEFAULT_SCROLLBAR_WIDTH = 17;
@@ -346,7 +380,7 @@ export const PACKAGE_DATA = {
   author: {
     email: "dustinbrett@gmail.com",
     name: "Dustin Brett",
-    npub: "npub10uc7hg6wdxhhd7ee8x9c5lr9d0ux7272rv2m0mc03ds54q7quxjss02r3p",
+    npub: "npub10l3amzckl56834tgsvdafrg5dtux9aam9maqvudjfsjtnjjdduaqj0sehy",
     url: "https://dustinbrett.com",
   },
   description: "Desktop environment in the browser",
@@ -363,7 +397,7 @@ export const BASE_ZIP_CONFIG: AsyncZipOptions = {
 export const HIGH_PRIORITY_REQUEST = { priority: "high" } as RequestInit;
 
 export const HIGH_PRIORITY_ELEMENT = {
-  fetchpriority: "high",
+  fetchPriority: "high",
 } as React.HTMLAttributes<HTMLElement>;
 
 export const DISBALE_AUTO_INPUT_FEATURES = {
@@ -372,3 +406,5 @@ export const DISBALE_AUTO_INPUT_FEATURES = {
   autoCorrect: "off",
   spellCheck: false,
 };
+
+export const MAX_ZINDEX = 2147483647;

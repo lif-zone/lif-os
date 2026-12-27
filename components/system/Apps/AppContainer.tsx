@@ -1,22 +1,20 @@
-import { memo, useMemo, useRef, useState } from "react";
-import { type IStyledComponent } from "styled-components";
+import { useRef, useState } from "react";
+import styled, { type IStyledComponent } from "styled-components";
 import { type FastOmit } from "styled-components/dist/types";
-import StyledLoading from "components/system/Files/FileManager/StyledLoading";
+import StyledLoading from "components/system/Apps/StyledLoading";
 import useFileDrop from "components/system/Files/FileManager/useFileDrop";
-import { useProcesses } from "contexts/process";
+import { useProcess } from "contexts/process";
 
 export type ContainerHookProps = {
-  containerRef: React.MutableRefObject<HTMLDivElement | null>;
+  containerRef: React.RefObject<HTMLDivElement | null>;
   id: string;
   loading: boolean;
   setLoading: React.Dispatch<React.SetStateAction<boolean>>;
   url: string;
 };
 
-type ContainerHook = (props: ContainerHookProps) => void;
-
-type AppContainerProps = {
-  StyledComponent: IStyledComponent<
+type AppContainerProps = ContainerHookProps & {
+  StyledComponent?: IStyledComponent<
     "web",
     FastOmit<
       React.DetailedHTMLProps<
@@ -26,43 +24,44 @@ type AppContainerProps = {
       never
     >
   >;
-  id: string;
-  useHook: ContainerHook;
+};
+
+const StyledAppContainer = styled.div``;
+
+export const useAppContainer = (id: string): ContainerHookProps => {
+  const { url = "" } = useProcess(id);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  return { containerRef, id, loading, setLoading, url };
 };
 
 const AppContainer: FC<AppContainerProps> = ({
-  id,
-  useHook,
-  StyledComponent,
   children,
-}): React.JSX.Element => {
-  const {
-    processes: { [id]: { url = "" } = {} },
-  } = useProcesses();
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [loading, setLoading] = useState(true);
-  const style = useMemo<React.CSSProperties>(
-    () => ({
-      contain: "strict",
-      visibility: loading ? "hidden" : "visible",
-    }),
-    [loading]
-  );
-
-  useHook({ containerRef, id, loading, setLoading, url });
+  containerRef,
+  id,
+  loading,
+  StyledComponent,
+}) => {
+  const style: React.CSSProperties = {
+    contain: "strict",
+    visibility: loading ? "hidden" : "visible",
+  };
+  const StyledWrapper = StyledComponent || StyledAppContainer;
 
   return (
     <>
       {loading && <StyledLoading />}
-      <StyledComponent
+      <StyledWrapper
         ref={containerRef}
+        aria-busy={loading || undefined}
         style={style}
         {...useFileDrop({ id })}
       >
         {children}
-      </StyledComponent>
+      </StyledWrapper>
     </>
   );
 };
 
-export default memo(AppContainer);
+export default AppContainer;

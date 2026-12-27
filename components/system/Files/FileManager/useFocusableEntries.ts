@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { PREVENT_SCROLL } from "utils/constants";
-import { clsx, haltEvent } from "utils/functions";
+import { haltEvent } from "utils/functions";
+import { isKeyboardInMenu } from "utils/keyboard";
 
 type FocusedEntryProps = {
   className?: string;
@@ -23,64 +24,50 @@ type FocusableEntries = FocusEntryFunctions & {
 };
 
 const useFocusableEntries = (
-  fileManagerRef: React.MutableRefObject<HTMLOListElement | null>
+  fileManagerRef: React.RefObject<HTMLOListElement | null>
 ): FocusableEntries => {
   const [focusedEntries, setFocusedEntries] = useState<string[]>([]);
-  const blurEntry = useCallback(
-    (entry?: string): void =>
-      setFocusedEntries(
-        entry
-          ? (currentFocusedEntries) =>
-              currentFocusedEntries.filter(
-                (focusedEntry) => focusedEntry !== entry
-              )
-          : []
-      ),
-    []
-  );
-  const focusEntry = useCallback(
-    (entry: string): void =>
-      setFocusedEntries((currentFocusedEntries) =>
-        currentFocusedEntries.includes(entry)
-          ? currentFocusedEntries
-          : [...currentFocusedEntries, entry]
-      ),
-    []
-  );
+  const blurEntry = (entry?: string): void =>
+    setFocusedEntries(
+      entry
+        ? (currentFocusedEntries) =>
+            currentFocusedEntries.filter(
+              (focusedEntry) => focusedEntry !== entry
+            )
+        : []
+    );
+  const focusEntry = (entry: string): void =>
+    setFocusedEntries((currentFocusedEntries) =>
+      currentFocusedEntries.includes(entry)
+        ? currentFocusedEntries
+        : [...currentFocusedEntries, entry]
+    );
   const focusingRef = useRef(false);
-  const onBlurCapture: React.FocusEventHandler = useCallback(
-    (event) => {
-      const { relatedTarget, target } = event;
-      const isFileManagerFocus = fileManagerRef.current === relatedTarget;
+  const onBlurCapture: React.FocusEventHandler = (event) => {
+    const { relatedTarget, target } = event;
+    const isFileManagerFocus = fileManagerRef.current === relatedTarget;
 
-      if (isFileManagerFocus && focusingRef.current) {
-        haltEvent(event);
-        (target as HTMLElement)?.focus(PREVENT_SCROLL);
-      } else if (
-        (!isFileManagerFocus &&
-          !fileManagerRef.current?.contains(relatedTarget)) ||
-        !(relatedTarget instanceof HTMLElement)
-      ) {
-        blurEntry();
-      }
-    },
-    [blurEntry, fileManagerRef]
-  );
-  const onFocusCapture: React.FocusEventHandler = useCallback(() => {
+    if (isFileManagerFocus && focusingRef.current) {
+      haltEvent(event);
+      (target as HTMLElement)?.focus(PREVENT_SCROLL);
+    } else if (
+      (!fileManagerRef.current?.contains(relatedTarget) ||
+        !(relatedTarget instanceof HTMLElement)) &&
+      !isKeyboardInMenu(relatedTarget)
+    ) {
+      blurEntry();
+    }
+  };
+  const onFocusCapture: React.FocusEventHandler = () => {
     focusingRef.current = true;
     window.requestAnimationFrame(() => {
       focusingRef.current = false;
     });
-  }, []);
+  };
   const mouseDownPositionRef = useRef({ x: 0, y: 0 });
   const focusableEntry = (file: string): FocusedEntryProps => {
     const isFocused = focusedEntries.includes(file);
-    const isOnlyFocusedEntry =
-      focusedEntries.length === 1 && focusedEntries[0] === file;
-    const className = clsx({
-      "focus-within": isFocused,
-      "only-focused": isOnlyFocusedEntry,
-    });
+    const className = isFocused ? "focus-within" : undefined;
     const onMouseDown: React.MouseEventHandler = ({
       ctrlKey,
       pageX,
@@ -100,19 +87,20 @@ const useFocusableEntries = (
       }
     };
     const onMouseUp: React.MouseEventHandler = ({
+      button,
       ctrlKey,
       pageX,
       pageY,
-      button,
     }) => {
       const { x, y } = mouseDownPositionRef.current;
 
       if (
         !ctrlKey &&
-        !isOnlyFocusedEntry &&
         button === 0 &&
         x === pageX &&
-        y === pageY
+        y === pageY &&
+        focusedEntries.length !== 1 &&
+        focusedEntries[0] !== file
       ) {
         blurEntry();
         focusEntry(file);
@@ -120,7 +108,6 @@ const useFocusableEntries = (
 
       mouseDownPositionRef.current = { x: 0, y: 0 };
     };
-
     return {
       className,
       onBlurCapture,
@@ -130,7 +117,7 @@ const useFocusableEntries = (
     };
   };
 
-  return { blurEntry, focusEntry, focusableEntry, focusedEntries };
+  return { blurEntry, focusableEntry, focusedEntries, focusEntry };
 };
 
 export default useFocusableEntries;

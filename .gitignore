@@ -2,18 +2,24 @@
 .swc
 certificates
 out
+next-env.d.ts
+*.tsbuildinfo
+.env*
+coverage
+yarn-debug.log*
+yarn-error.log*
 
-node_modules/
-test/results.xml
+node_modules
 
 test-results
 playwright-report
 playwright/.cache
 
+public/private
 public/robots.txt
 public/rss.xml
 public/sitemap.xml
-XXX-public/.index/*
+public/.index/*
 public/Users/Public/**
 
 !public/Users/**/desktop.ini
@@ -30,6 +36,7 @@ public/Users/Public/**
 !public/Users/Public/Start Menu/Emulators
 !public/Users/Public/Start Menu/Emulators/*.url
 !public/Users/Public/Start Menu/Games
+!public/Users/Public/Start Menu/Games/Chess.url
 !public/Users/Public/Start Menu/Games/Chrome Dino.url
 !public/Users/Public/Start Menu/Games/ClassiCube.url
 !public/Users/Public/Start Menu/Games/DX-Ball.url

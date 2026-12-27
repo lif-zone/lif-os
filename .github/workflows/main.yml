@@ -1,29 +1,31 @@
-name: Tests old
+name: Tests
 
 on:
   push:
     branches: [main]
 
 jobs:
-  test-old:
+  tests:
     timeout-minutes: 60
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 26.1.0
+          node-version: 22
       - name: Install Dependencies
-        run: NODE_OPTIONS='--openssl-legacy-provider' npm install
+        run: yarn
       - name: Run Jest Unit Tests
-        run: npm run test
+        run: yarn test
       - name: Build App
-        run: npm run build
+        run: yarn build
+      - name: Run Oxlint
+        run: yarn lint
       - name: Install Playwright Browsers
-        run: npm playwright install --with-deps
+        run: yarn playwright install --with-deps
       - name: Run Playwright E2E Tests
-        run: npm run e2e
-      - uses: actions/upload-artifact@v4
+        run: yarn e2e
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: playwright-report

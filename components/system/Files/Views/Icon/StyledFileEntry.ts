@@ -5,7 +5,7 @@ const StyledFileEntry = styled.li<StyledFileEntryProps>`
   display: ${({ $visible }) => ($visible ? "flex" : "none")};
   height: min-content;
   outline-offset: -2px;
-  padding: 2px;
+  padding: ${({ theme }) => theme.sizes.fileEntry.iconPadding};
 
   button {
     position: relative;
@@ -21,10 +21,20 @@ const StyledFileEntry = styled.li<StyledFileEntryProps>`
         font-size: ${({ theme }) => theme.sizes.fileEntry.fontSize};
         line-height: 1.2;
         margin: 1px 0;
+        overflow-wrap: anywhere;
         padding: 2px 0;
         text-shadow: ${({ $desktop, theme }) =>
           $desktop ? theme.colors.fileEntry.textShadow : undefined};
-        word-break: break-word;
+
+        @supports not (overflow-wrap: anywhere) {
+          /* stylelint-disable declaration-property-value-keyword-no-deprecated */
+          word-break: break-word;
+        }
+      }
+
+      textarea {
+        position: absolute;
+        top: ${({ theme }) => theme.sizes.fileEntry.iconSize};
       }
 
       picture {
@@ -42,6 +52,27 @@ const StyledFileEntry = styled.li<StyledFileEntryProps>`
     }
   }
 
+  /* Outside, as captions run past the bottom edge of the button */
+  :root[data-keyboard] & > button:focus {
+    box-shadow: 0 0 0 1px var(--focus-inner, rgb(0 0 0));
+    outline-offset: 1px;
+  }
+
+  /* Like Explorer, a lone selected entry already shows where focus is */
+  :root[data-keyboard] :not(.multi-select) > &.focus-within > button:focus {
+    box-shadow: none;
+    outline: 0;
+  }
+
+  /* Apart from the first rule, as stylelint wants ascending specificity */
+  :root[data-keyboard]
+    ol[tabindex]:not(.has-selection):focus
+    > &:first-of-type
+    > button {
+    box-shadow: 0 0 0 1px var(--focus-inner, rgb(0 0 0));
+    outline-offset: 1px;
+  }
+
   &:hover {
     background-color: ${({ theme }) => theme.colors.fileEntry.background};
     outline: ${({ $desktop, theme }) =>
@@ -57,12 +88,13 @@ const StyledFileEntry = styled.li<StyledFileEntryProps>`
         : undefined};
     z-index: 1;
 
-    &.only-focused {
-      margin-bottom: -1000px;
+    @media (forced-colors: active) {
+      outline: 1px solid highlight;
+      outline-offset: -1px;
     }
 
     &:hover {
-      background-color: ${({ theme, $selecting }) =>
+      background-color: ${({ $selecting, theme }) =>
         $selecting
           ? theme.colors.fileEntry.backgroundFocused
           : theme.colors.fileEntry.backgroundFocusedHover};

@@ -1,16 +1,23 @@
 import { join } from "path";
+import { useEffect, useRef } from "react";
 import { type Position } from "react-rnd";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type * as FileManagerIcons from "components/system/Files/FileManager/icons";
 import { type FocusEntryFunctions } from "components/system/Files/FileManager/useFocusableEntries";
-import { useSession } from "contexts/session";
+import { useFileSystemActions } from "contexts/fileSystem";
+import {
+  useIconPositions,
+  useSessionActions,
+  useSortOrder,
+} from "contexts/session";
+import { TRANSITIONS_IN_MILLISECONDS } from "utils/constants";
 import {
   getHtmlToImage,
   getMimeType,
   haltEvent,
+  shouldCaptureDragImage,
   trimCanvasToTopLeft,
   updateIconPositions,
 } from "utils/functions";
-import { useFileSystem } from "contexts/fileSystem";
 
 type DraggableEntryProps = {
   draggable: boolean;
@@ -31,18 +38,26 @@ export type DragPosition = Partial<
 
 const FILE_MANAGER_TOP_PADDING = 5;
 
+const loadFileManagerIcons = (): Promise<typeof FileManagerIcons> =>
+  import("components/system/Files/FileManager/icons");
+
+const DRAG_IMAGE_CSS =
+  "li { background-color: transparent !important; outline: none !important; }";
+
 const useDraggableEntries = (
+  directory: string,
   focusedEntries: string[],
   { focusEntry }: FocusEntryFunctions,
-  fileManagerRef: React.MutableRefObject<HTMLOListElement | null>,
+  fileManagerRef: React.RefObject<HTMLOListElement | null>,
   isSelecting: boolean,
-  allowMoving?: boolean
+  allowMoving?: boolean,
+  isDesktop?: boolean
 ): DraggableEntry => {
-  const [dropIndex, setDropIndex] = useState(-1);
-  const { exists } = useFileSystem();
-  const { iconPositions, sortOrders, setIconPositions, setSortOrder } =
-    useSession();
-  const dragImageRef = useRef<HTMLImageElement | null>();
+  const { exists } = useFileSystemActions();
+  const { setIconPositions } = useSessionActions();
+  const iconPositions = useIconPositions();
+  const [sortOrder] = useSortOrder(directory);
+  const dragImageRef = useRef<HTMLImageElement>(null);
   const adjustedCaptureOffsetRef = useRef(false);
   const capturedImageOffset = useRef({ x: 0, y: 0 });
   const dragPositionRef = useRef<DragPosition>(
@@ -51,8 +66,60 @@ const useDraggableEntries = (
   const onDragging = ({ clientX: x, clientY: y }: DragEvent): void => {
     dragPositionRef.current = { ...dragPositionRef.current, x, y };
   };
-  const isMainContainer =
-    fileManagerRef.current?.parentElement?.tagName === "MAIN";
+  const updateDragImage = async (): Promise<void> => {
+    if (fileManagerRef.current) {
+      const focusedElements = [
+        ...fileManagerRef.current.querySelectorAll<HTMLLIElement>(
+          ".focus-within"
+        ),
+      ];
+
+      if (shouldCaptureDragImage(focusedElements.length, isDesktop)) {
+        if (dragImageRef.current) dragImageRef.current.src = "";
+        else dragImageRef.current = new Image();
+
+        const [htmlToImage, { UNKNOWN_ICON }] = await Promise.all([
+          getHtmlToImage(),
+          loadFileManagerIcons(),
+        ]);
+
+        if (!htmlToImage) return;
+
+        try {
+          const elementsHavePositions = focusedElements.every(
+            ({ style }) => style?.gridRowStart && style?.gridColumnStart
+          );
+          const capturedFileManager = await htmlToImage.toCanvas(
+            fileManagerRef.current,
+            {
+              filter: (element) =>
+                !(element instanceof HTMLSourceElement) &&
+                focusedElements.some((focusedElement) =>
+                  focusedElement.contains(element)
+                ),
+              // Injected into the capture, overriding the cloned inline styles
+              fontEmbedCSS: DRAG_IMAGE_CSS,
+              imagePlaceholder: UNKNOWN_ICON,
+              skipAutoScale: true,
+            }
+          );
+          let trimmedCapture = capturedFileManager;
+
+          if (elementsHavePositions) {
+            trimmedCapture = trimCanvasToTopLeft(capturedFileManager);
+          }
+
+          dragImageRef.current.src = trimmedCapture.toDataURL();
+          capturedImageOffset.current = {
+            x: capturedFileManager.width - trimmedCapture.width,
+            y: capturedFileManager.height - trimmedCapture.height,
+          };
+        } catch {
+          // Ignore failure to capture
+        }
+      }
+    }
+  };
   const onDragEnd =
     (entryUrl: string): React.DragEventHandler =>
     (event) => {
@@ -63,33 +130,19 @@ const useDraggableEntries = (
           entryUrl,
           fileManagerRef.current,
           iconPositions,
-          sortOrders,
+          sortOrder,
           dragPositionRef.current,
           focusedEntries,
           setIconPositions,
           exists
         );
+
         fileManagerRef.current?.removeEventListener("dragover", onDragging);
-      } else if (dropIndex !== -1) {
-        setSortOrder(entryUrl, (currentSortOrders) => {
-          const sortedEntries = currentSortOrders.filter(
-            (entry) => !focusedEntries.includes(entry)
-          );
 
-          sortedEntries.splice(dropIndex, 0, ...focusedEntries);
-
-          return sortedEntries;
-        });
-      }
-    };
-  const onDragOver =
-    (file: string): React.DragEventHandler =>
-    ({ target }) => {
-      if (!allowMoving && target instanceof HTMLLIElement) {
-        const { children = [] } = target.parentElement || {};
-        const dragOverFocused = focusedEntries.includes(file);
-
-        setDropIndex(dragOverFocused ? -1 : [...children].indexOf(target));
+        setTimeout(() => {
+          adjustedCaptureOffsetRef.current = false;
+          updateDragImage();
+        }, TRANSITIONS_IN_MILLISECONDS.MOUSE_IN_OUT / 2);
       }
     };
   const onDragStart =
@@ -121,12 +174,15 @@ const useDraggableEntries = (
         event.nativeEvent.dataTransfer?.setData(
           "DownloadURL",
           `${getMimeType(file) || "application/octet-stream"}:${file}:${
-            window.location.href
-          }${join(entryUrl, file)}`
+            window.location.origin
+          }${encodeURI(join(entryUrl, file))}`
         );
       }
 
-      if (!singleFile && dragImageRef.current) {
+      if (
+        dragImageRef.current &&
+        shouldCaptureDragImage(focusedEntries.length, isDesktop)
+      ) {
         if (!adjustedCaptureOffsetRef.current) {
           adjustedCaptureOffsetRef.current = true;
 
@@ -145,94 +201,61 @@ const useDraggableEntries = (
 
         event.nativeEvent.dataTransfer?.setDragImage(
           dragImageRef.current,
-          isMainContainer
-            ? capturedImageOffset.current.x
-            : event.nativeEvent.offsetX,
-          isMainContainer
-            ? capturedImageOffset.current.y
-            : event.nativeEvent.offsetY
+          isDesktop ? capturedImageOffset.current.x : event.nativeEvent.offsetX,
+          isDesktop ? capturedImageOffset.current.y : event.nativeEvent.offsetY
         );
+      } else {
+        // Browser snapshots the entry after dragstart, so hide selection until then
+        const { style } = event.currentTarget as HTMLElement;
+
+        style.backgroundColor = "transparent";
+        style.outline = "none";
+
+        setTimeout(() => {
+          style.backgroundColor = "";
+          style.outline = "";
+        }, 0);
       }
 
       Object.assign(event.dataTransfer, { effectAllowed: "move" });
 
       if (allowMoving) {
-        dragPositionRef.current =
-          focusedEntries.length > 1
-            ? {
-                offsetX: event.nativeEvent.offsetX,
-                offsetY: event.nativeEvent.offsetY,
-              }
-            : (Object.create(null) as DragPosition);
+        dragPositionRef.current = shouldCaptureDragImage(
+          focusedEntries.length,
+          isDesktop
+        )
+          ? {
+              offsetX: event.nativeEvent.offsetX,
+              offsetY: event.nativeEvent.offsetY,
+            }
+          : (Object.create(null) as DragPosition);
         fileManagerRef.current?.addEventListener("dragover", onDragging, {
           passive: true,
         });
       }
-    };
-  const updateDragImage = useCallback(async () => {
-    if (fileManagerRef.current) {
-      const focusedElements = [
-        ...fileManagerRef.current.querySelectorAll<HTMLLIElement>(
-          ".focus-within"
-        ),
-      ];
 
-      if (focusedElements.length > 1) {
-        if (dragImageRef.current) dragImageRef.current.src = "";
-        else dragImageRef.current = new Image();
-
-        const htmlToImage = await getHtmlToImage();
-
-        if (!htmlToImage) return;
-
-        try {
-          const { UNKNOWN_ICON } = await import(
-            "components/system/Files/FileManager/icons"
-          );
-          const elementsHavePositions = focusedElements.every(
-            ({ style }) => style?.gridRowStart && style?.gridColumnStart
-          );
-          const capturedFileManager = await htmlToImage?.toCanvas(
-            fileManagerRef.current,
-            {
-              filter: (element) =>
-                !(element instanceof HTMLSourceElement) &&
-                focusedElements.some((focusedElement) =>
-                  focusedElement.contains(element)
-                ),
-              imagePlaceholder: UNKNOWN_ICON,
-              skipAutoScale: true,
-            }
-          );
-          const trimmedCapture = elementsHavePositions
-            ? trimCanvasToTopLeft(capturedFileManager)
-            : capturedFileManager;
-
-          dragImageRef.current.src = trimmedCapture.toDataURL();
-          capturedImageOffset.current = {
-            x: capturedFileManager.width - trimmedCapture.width,
-            y: capturedFileManager.height - trimmedCapture.height,
-          };
-        } catch {
-          // Ignore failure to capture
-        }
+      if (event.nativeEvent.dataTransfer) {
+        // eslint-disable-next-line no-param-reassign
+        event.nativeEvent.dataTransfer.effectAllowed = "move";
       }
-    }
-  }, [fileManagerRef]);
+    };
 
   useEffect(() => {
-    if (!isSelecting && focusedEntries.length > 1) updateDragImage();
-    else if (focusedEntries.length === 0) {
+    if (
+      !isSelecting &&
+      shouldCaptureDragImage(focusedEntries.length, isDesktop)
+    ) {
+      updateDragImage();
+    } else if (focusedEntries.length === 0) {
       adjustedCaptureOffsetRef.current = false;
     }
-  }, [focusedEntries, isSelecting, updateDragImage]);
+  }, [focusedEntries, isDesktop, isSelecting, updateDragImage]);
 
   return (entryUrl: string, file: string, renaming: boolean) => ({
     draggable: true,
     onDragEnd: onDragEnd(entryUrl),
-    onDragOver: onDragOver(file),
     onDragStart: onDragStart(entryUrl, file, renaming),
-    style: isMainContainer ? iconPositions[join(entryUrl, file)] : undefined,
+    style: isDesktop ? iconPositions[join(entryUrl, file)] : undefined,
   });
 };
 

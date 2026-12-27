@@ -1,14 +1,14 @@
 import { basename } from "path";
 import extensions from "components/system/Files/FileEntry/extensions";
-import { getExtension } from "utils/functions";
 import { ROOT_NAME } from "utils/constants";
+import { getExtension, getTZOffsetISOString } from "utils/functions";
 
 export type DirectoryEntries = {
   alt?: string;
   description?: string;
   href: string;
   icon?: string;
-  modified?: Date;
+  modified?: number;
   size?: number;
 };
 
@@ -31,21 +31,21 @@ const iconExtMap = {
 };
 
 const extensionIconToIndexIcon: Record<string, string> = {
-  "FutureSplash File": "portal",
-  "HTML Document": "layout",
-  "Media Playlist File": "movie",
-  "Picture File": "image2",
-  "Shockwave Flash File": "portal",
   audio: "sound2",
   compressed: "compressed",
   emulator: "portal",
   executable: "binary",
   font: "a",
+  "FutureSplash File": "portal",
+  "HTML Document": "layout",
   image: "diskimg",
   jsdos: "compressed",
   marked: "layout",
+  "Media Playlist File": "movie",
   pdf: "layout",
+  "Picture File": "image2",
   python: "p",
+  "Shockwave Flash File": "portal",
   tinymce: "layout",
   wapm: "binary",
 };
@@ -78,10 +78,10 @@ const formatSize = (size?: number): string => {
   let newSize = size / 1024 ** power;
   newSize =
     newSize >= 100 ? Math.round(newSize) : Math.round(newSize * 10) / 10;
-  let newNumber = Number(newSize).toString();
+  let newNumber = newSize.toString();
 
   if (newNumber.length > 3) {
-    newNumber = Number(Math.round(newSize)).toString();
+    newNumber = Math.round(newSize).toString();
   }
 
   const addTrailingZero = newSize !== 0 && newSize < 10 && newSize % 1 === 0;
@@ -89,8 +89,13 @@ const formatSize = (size?: number): string => {
   return newNumber + (addTrailingZero ? ".0" : "") + units[power];
 };
 
-const formatDate = (date?: Date): string =>
-  date?.toISOString().replace("T", " ").split(".")[0].slice(0, -3) || "";
+const formatDate = (timestamp?: number): string =>
+  timestamp
+    ? getTZOffsetISOString(timestamp)
+        .replace("T", " ")
+        .split(".")[0]
+        .slice(0, -3)
+    : "";
 
 export const createDirectoryIndex = (
   url: string,

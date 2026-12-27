@@ -1,6 +1,6 @@
 import { type ErrorProps } from "next/error";
 
-const PageError = ({ statusCode = 0 }: ErrorProps): React.ReactElement => (
+const PageError: FC<ErrorProps> = ({ statusCode = 0 }) => (
   <>Error status code: {statusCode}</>
 );
 

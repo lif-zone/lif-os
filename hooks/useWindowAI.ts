@@ -1,40 +1,51 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useAiEnabled } from "contexts/session";
 
-let HAS_WINDOW_AI = false;
+const LANGUAGES = ["en"];
 
-const supportsAI = async (): Promise<boolean> => {
-  if (
-    typeof window === "undefined" ||
-    !("ai" in window) ||
-    !("languageModel" in window.ai) ||
-    typeof window.ai.languageModel !== "object" ||
-    !("capabilities" in window.ai.languageModel) ||
-    typeof window.ai.languageModel.capabilities !== "function"
-  ) {
-    return false;
+export const TEXT_EXPECTATIONS = {
+  expectedInputs: [{ languages: LANGUAGES, type: "text" }],
+  expectedOutputs: [{ languages: LANGUAGES, type: "text" }],
+} satisfies LanguageModelCreateCoreOptions;
+
+export const IMAGE_EXPECTATIONS = {
+  ...TEXT_EXPECTATIONS,
+  expectedInputs: [...TEXT_EXPECTATIONS.expectedInputs, { type: "image" }],
+} satisfies LanguageModelCreateCoreOptions;
+
+export const getAvailability = async (
+  options: LanguageModelCreateCoreOptions = TEXT_EXPECTATIONS
+): Promise<Availability> => {
+  if (typeof window === "undefined" || !("LanguageModel" in window)) {
+    return "unavailable";
   }
 
   try {
-    HAS_WINDOW_AI =
-      (await window.ai.languageModel.capabilities()).available === "readily";
-
-    return HAS_WINDOW_AI;
+    return await LanguageModel.availability(options);
   } catch {
-    return false;
+    return "unavailable";
   }
 };
 
-export const useWindowAI = (): boolean => {
-  const [hasAI, setHasAI] = useState<boolean>(HAS_WINDOW_AI);
-  const checkAI = useCallback(async () => {
-    const hasWindowAi = await supportsAI();
+let cachedAvailability: Availability = "unavailable";
+let availabilityCheck: Promise<Availability> | undefined;
 
-    if (hasWindowAi) setHasAI(true);
-  }, []);
+export const useWindowAI = (): Availability => {
+  const [availability, setAvailability] = useState(cachedAvailability);
 
   useEffect(() => {
-    if (!hasAI) requestAnimationFrame(checkAI);
-  }, [checkAI, hasAI]);
+    if (!availabilityCheck) {
+      availabilityCheck = getAvailability().then((newAvailability) => {
+        cachedAvailability = newAvailability;
 
-  return hasAI;
+        return newAvailability;
+      });
+    }
+    availabilityCheck.then(setAvailability);
+  }, []);
+
+  return availability;
 };
+
+// Off until the user turns it on from the taskbar menu
+export const useShowAI = (): boolean => useAiEnabled() === true;

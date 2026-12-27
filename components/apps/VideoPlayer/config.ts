@@ -1,5 +1,6 @@
 import { type VideoJsPlayerOptions } from "video.js";
 import { type YouTubePlayerQuality } from "components/apps/VideoPlayer/types";
+import { MILLISECONDS_IN_SECOND } from "utils/constants";
 
 export const YT_TYPE = "video/youtube";
 
@@ -28,8 +29,13 @@ export const config = {
       inline: false,
     },
   },
-  inactivityTimeout: 1000,
+  inactivityTimeout: MILLISECONDS_IN_SECOND,
   preload: "auto",
+  // Space/m/f/arrow keyboard control while the player has focus, matching
+  // the native keyboard operability of Movies & TV
+  userActions: {
+    hotkeys: true,
+  },
   youtube: {
     enablePrivacyEnhancedMode: true,
     ytControls: 2,

@@ -2,7 +2,7 @@ import { type StableDiffusionConfig } from "components/apps/StableDiffusion/type
 import { type WallpaperConfig } from "components/system/Desktop/Wallpapers/types";
 import { loadFiles } from "utils/functions";
 
-export const StableDiffusionLibs = [
+export const libs = [
   "/System/tvm/tvmjs_runtime.wasi.js",
   "/System/tvm/tvmjs.bundle.js",
   "/Program Files/StableDiffusion/tokenizers-wasm/tokenizers_wasm.js",
@@ -16,9 +16,9 @@ export const runStableDiffusion = async (
   reUseCanvas = true
 ): Promise<void> => {
   if (!skipLibs) {
-    window.tvmjsGlobalEnv = window.tvmjsGlobalEnv || {};
+    window.tvmjsGlobalEnv ||= {} as typeof window.tvmjsGlobalEnv;
 
-    await loadFiles(StableDiffusionLibs);
+    await loadFiles(libs);
   }
 
   globalThis.tvmjsGlobalEnv.getTokenizer = async () => {
@@ -41,7 +41,7 @@ export const runStableDiffusion = async (
     globalThis.tvmjsGlobalEnv.canvas = undefined;
   }
 
-  globalThis.tvmjsGlobalEnv.canvas = globalThis.tvmjsGlobalEnv.canvas || canvas;
+  globalThis.tvmjsGlobalEnv.canvas ||= canvas;
 
   const { prompts } = config;
 
@@ -54,7 +54,7 @@ export const runStableDiffusion = async (
 
 const StableDiffusion = (
   el?: HTMLElement | null,
-  config: WallpaperConfig = {} as WallpaperConfig
+  config: WallpaperConfig = {}
 ): void => {
   if (!el) return;
 
@@ -62,6 +62,7 @@ const StableDiffusion = (
 
   canvas.height = window.innerHeight;
   canvas.width = window.innerWidth;
+  canvas.setAttribute("aria-hidden", "true");
 
   el.append(canvas);
 

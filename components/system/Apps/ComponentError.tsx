@@ -1,4 +1,3 @@
-import { memo } from "react";
 import styled from "styled-components";
 
 const StyledComponentError = styled.div`
@@ -12,10 +11,10 @@ const StyledComponentError = styled.div`
   width: 100%;
 `;
 
-const ERROR_MESSAGE = "Error occured within component.";
+const ERROR_MESSAGE = "Error occurred within component.";
 
 const ComponentError: FC = () => (
-  <StyledComponentError>{ERROR_MESSAGE}</StyledComponentError>
+  <StyledComponentError role="alert">{ERROR_MESSAGE}</StyledComponentError>
 );
 
-export default memo(ComponentError);
+export default ComponentError;

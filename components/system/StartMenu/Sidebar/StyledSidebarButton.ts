@@ -5,9 +5,13 @@ type StyledSidebarButtonProps = {
   $active?: boolean;
 };
 
-const StyledSidebarButton = styled.li<StyledSidebarButtonProps>`
+const StyledSidebarButton = styled.button.attrs({
+  type: "button",
+})<StyledSidebarButtonProps>`
+  background-color: transparent;
   border: 1px solid transparent;
   display: flex;
+  font: inherit;
   height: ${({ theme }) => theme.sizes.startMenu.sideBar.buttonHeight}px;
   place-content: center;
   place-items: center;
@@ -53,19 +57,20 @@ const StyledSidebarButton = styled.li<StyledSidebarButtonProps>`
     }
   }
 
-  ${StyledSidebar}:hover:not(${StyledSidebar}.collapsed) & {
+  ${StyledSidebar}:hover:not(.collapsed) &,
+  :root[data-keyboard] ${StyledSidebar}:focus-within:not(.collapsed) & {
     transition: width 300ms;
     transition-timing-function: cubic-bezier(0.15, 1, 0.5, 1);
     width: ${({ theme }) => theme.sizes.startMenu.sideBar.expandedWidth};
   }
 
   &:hover {
-    background-color: hsla(0, 0%, 35%, 70%);
-    border: 1px solid hsla(0, 0%, 45%, 70%);
+    background-color: hsl(0 0% 35% / 70%);
+    border: 1px solid hsl(0 0% 45% / 70%);
   }
 
   &:active {
-    background-color: hsla(0, 0%, 40%, 70%);
+    background-color: hsl(0 0% 40% / 70%);
   }
 `;
 

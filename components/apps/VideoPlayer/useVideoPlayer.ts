@@ -1,28 +1,38 @@
-import { basename } from "path";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { basename, join } from "path";
+import { useEffect, useRef, useState } from "react";
 import {
+  config,
   CONTROL_BAR_HEIGHT,
   DEFAULT_QUALITY_SIZE,
   VideoResizeKey,
   YT_TYPE,
-  config,
   ytQualitySizeMap,
 } from "components/apps/VideoPlayer/config";
 import {
-  type YouTubeTech,
+  type CodecBox,
+  type ControlBar,
   type SourceObjectWithUrl,
   type VideoPlayer,
   type YouTubePlayer,
+  type YouTubeTech,
 } from "components/apps/VideoPlayer/types";
 import { type ContainerHookProps } from "components/system/Apps/AppContainer";
+import { getCoverArt } from "components/system/Files/FileEntry/functions";
 import useTitle from "components/system/Window/useTitle";
 import useWindowSize from "components/system/Window/useWindowSize";
-import { useFileSystem } from "contexts/fileSystem";
-import { useProcesses } from "contexts/process";
-import { VIDEO_FALLBACK_MIME_TYPE } from "utils/constants";
+import { useFileSystemActions } from "contexts/fileSystem";
+import { useProcess, useProcessesActions } from "contexts/process";
+import { useViewport } from "contexts/viewport";
+import { getFullscreenElement } from "contexts/viewport/useViewportContextState";
+import {
+  AUDIO_FILE_EXTENSIONS,
+  DESKTOP_PATH,
+  VIDEO_FALLBACK_MIME_TYPE,
+} from "utils/constants";
 import {
   bufferToUrl,
   cleanUpBufferUrl,
+  getExtension,
   getMimeType,
   isSafari,
   isYouTubeUrl,
@@ -38,17 +48,16 @@ const useVideoPlayer = ({
   setLoading,
   url,
 }: ContainerHookProps): void => {
-  const { readFile } = useFileSystem();
-  const {
-    argument,
-    linkElement,
-    processes: { [id]: { closing = false, libs = [] } = {} },
-  } = useProcesses();
+  const { addFile, createPath, readFile, updateFolder } =
+    useFileSystemActions();
+  const { argument, linkElement, url: setUrl } = useProcessesActions();
+  const { closing = false, componentWindow, libs = [] } = useProcess(id);
   const { updateWindowSize } = useWindowSize(id);
   const [player, setPlayer] = useState<VideoPlayer>();
   const [ytPlayer, setYtPlayer] = useState<YouTubePlayer>();
   const { prependFileToTitle } = useTitle(id);
-  const cleanUpSource = useCallback((): void => {
+  const { toggleFullscreen: switchFullscreen } = useViewport();
+  const cleanUpSource = (): void => {
     const { src: sources = [] } = player?.getMedia() || {};
 
     if (Array.isArray(sources) && sources.length > 0) {
@@ -58,24 +67,84 @@ const useVideoPlayer = ({
         cleanUpBufferUrl(src);
       }
     }
-  }, [closing, player, url]);
-  const isYT = useMemo(() => isYouTubeUrl(url), [url]);
-  const getSource = useCallback(async () => {
+  };
+  const isYT = isYouTubeUrl(url);
+  const getSource = async (): Promise<
+    SourceObjectWithUrl & { buffer?: Buffer }
+  > => {
     cleanUpSource();
 
-    const type = isYT ? YT_TYPE : getMimeType(url) || VIDEO_FALLBACK_MIME_TYPE;
+    let type = isYT ? YT_TYPE : getMimeType(url) || VIDEO_FALLBACK_MIME_TYPE;
+
+    if (type.startsWith("audio")) type = VIDEO_FALLBACK_MIME_TYPE;
+
+    const buffer = isYT ? undefined : await readFile(url);
     const src = isYT
       ? url
-      : bufferToUrl(await readFile(url), isSafari() ? type : undefined);
+      : bufferToUrl(buffer as Buffer, isSafari() ? type : undefined);
 
-    return { src, type, url };
-  }, [cleanUpSource, isYT, readFile, url]);
+    return { buffer, src, type, url };
+  };
   const initializedUrlRef = useRef(false);
-  const loadPlayer = useCallback(() => {
-    const [videoElement] =
-      (containerRef.current?.childNodes as NodeListOf<HTMLVideoElement>) ?? [];
+  const playerInitialized = useRef(false);
+  const codecBox = useRef<CodecBox>(undefined);
+  const failedToDecodeUrlRef = useRef("");
+  const canvasMode = (
+    enable: boolean,
+    videoPlayer?: VideoPlayer & ControlBar
+  ): void => {
+    if (!enable) codecBox.current?.exit?.();
+
+    const videoElement = containerRef.current?.querySelector(
+      "video"
+    ) as HTMLVideoElement;
+    const canvasElement = containerRef.current?.querySelector(
+      "canvas"
+    ) as HTMLCanvasElement;
+
+    if (videoElement) {
+      videoElement.style.visibility = enable ? "hidden" : "visible";
+    }
+    if (canvasElement) {
+      canvasElement.style.visibility = enable ? "visible" : "hidden";
+    }
+
+    if (videoPlayer) {
+      videoPlayer.reset();
+
+      if (enable) {
+        videoPlayer.controlBar.playToggle.hide();
+        videoPlayer.controlBar.pictureInPictureToggle.hide();
+        videoPlayer.controlBar.fullscreenToggle.hide();
+      } else {
+        videoPlayer.controlBar.playToggle.show();
+        videoPlayer.controlBar.pictureInPictureToggle.show();
+        videoPlayer.controlBar.fullscreenToggle.show();
+      }
+
+      argument(id, "play", enable ? false : () => videoPlayer.play());
+      argument(id, "pause", enable ? false : () => videoPlayer.pause());
+    }
+
+    linkElement(
+      id,
+      "peekElement",
+      enable
+        ? canvasElement
+        : isYT
+          ? (containerRef.current as HTMLDivElement)
+          : videoElement
+    );
+  };
+  const loadPlayer = (): void => {
+    if (playerInitialized.current) return;
+
+    playerInitialized.current = true;
+
+    const [videoElement, canvasElement] =
+      (containerRef.current?.childNodes as NodeListOf<HTMLElement>) ?? [];
     const videoPlayer = window.videojs(videoElement, config, () => {
-      videoPlayer.on("play", () => {
+      videoPlayer.on(isYT ? "play" : "canplay", () => {
         if (initializedUrlRef.current) return;
 
         initializedUrlRef.current = true;
@@ -105,6 +174,30 @@ const useVideoPlayer = ({
           }
         }
       });
+      const requestFullscreen = videoPlayer.requestFullscreen.bind(videoPlayer);
+      const exitFullscreen = videoPlayer.exitFullscreen.bind(videoPlayer);
+
+      // Not every browser can go from one fullscreen element to another, so
+      // the viewport handles switching to and back from desktop fullscreen
+      videoPlayer.requestFullscreen = () => {
+        if (getFullscreenElement()) {
+          switchFullscreen(videoPlayer.el() as HTMLElement);
+        } else {
+          requestFullscreen();
+        }
+
+        return videoPlayer;
+      };
+      videoPlayer.exitFullscreen = () => {
+        if (getFullscreenElement() === videoPlayer.el()) {
+          switchFullscreen(videoPlayer.el() as HTMLElement);
+        } else {
+          exitFullscreen();
+        }
+
+        return videoPlayer;
+      };
+
       const toggleFullscreen = (): void => {
         try {
           if (videoPlayer.isFullscreen()) videoPlayer.exitFullscreen();
@@ -113,9 +206,111 @@ const useVideoPlayer = ({
           // Ignore fullscreen errors
         }
       };
+      const setupOpenFileOnPlay = (): void => {
+        const { playToggle } = (videoPlayer as VideoPlayer & ControlBar)
+          .controlBar;
+        const playFile = (): void => {
+          // eslint-disable-next-line unicorn/consistent-function-scoping
+          const unBindEvent = (): void => playToggle.off("click", playFile);
+
+          if (videoPlayer.currentSrc()) {
+            unBindEvent();
+            return;
+          }
+
+          addFile(
+            DESKTOP_PATH,
+            async (name: string, buffer?: Buffer) => {
+              unBindEvent();
+
+              const newPath = await createPath(name, DESKTOP_PATH, buffer);
+
+              setUrl(id, join(DESKTOP_PATH, newPath));
+              updateFolder(DESKTOP_PATH, newPath);
+
+              return newPath;
+            },
+            "audio/*,video/*,.mkv",
+            false
+          );
+        };
+
+        playToggle.on("click", playFile);
+      };
+      const maybeLoadToCanvas = async ({
+        target,
+        type,
+      }: {
+        target?: { player: VideoPlayer };
+        type?: string;
+      } = {}): Promise<void> => {
+        const playerError = target?.player.error();
+
+        if (
+          failedToDecodeUrlRef.current !== url &&
+          type === "error" &&
+          (
+            [
+              MediaError.MEDIA_ERR_DECODE,
+              MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+            ] as number[]
+          ).includes(playerError?.code as number)
+        ) {
+          canvasMode(true, target?.player as VideoPlayer & ControlBar);
+
+          await loadFiles(
+            ["/Program Files/Video.js/codecbox.js/codecbox_init.js"],
+            false,
+            true
+          );
+
+          const { buffer } = await getSource();
+
+          codecBox.current = window.initCodecBox?.({
+            canvas: canvasElement as HTMLCanvasElement,
+            file: new File([buffer as BlobPart], basename(url)),
+            onDecoding: (currentTime) => {
+              if (!Number.isNaN(currentTime)) {
+                target?.player?.tech_?.stopTrackingCurrentTime();
+                target?.player?.tech_?.setCurrentTime(currentTime);
+              }
+            },
+            onError: () => {
+              failedToDecodeUrlRef.current = url;
+
+              canvasMode(false, target?.player as VideoPlayer & ControlBar);
+
+              if (playerError) target?.player?.error(playerError);
+            },
+            onPlay: ({ duration }) => {
+              target?.player?.duration(duration);
+
+              target?.player?.trigger("play");
+              target?.player?.trigger("playing");
+
+              requestAnimationFrame(() => {
+                const { height, width } = canvasElement as HTMLCanvasElement;
+
+                updateWindowSize(height + CONTROL_BAR_HEIGHT, width);
+              });
+            },
+          });
+        } else {
+          setupOpenFileOnPlay();
+        }
+      };
+
+      videoPlayer.on("error", maybeLoadToCanvas);
+      videoPlayer.on("volumechange", () =>
+        codecBox.current?.volume?.(
+          videoPlayer.muted() ? 0 : videoPlayer.volume()
+        )
+      );
+
+      if (!url) setupOpenFileOnPlay();
 
       videoElement.addEventListener("dblclick", toggleFullscreen);
-      videoElement.addEventListener(
+      containerRef.current?.addEventListener(
         "mousewheel",
         (event) => {
           videoPlayer.volume(
@@ -127,7 +322,7 @@ const useVideoPlayer = ({
       );
       containerRef.current
         ?.closest("section")
-        ?.addEventListener("keydown", ({ key, altKey, ctrlKey }) => {
+        ?.addEventListener("keydown", ({ altKey, ctrlKey, key, target }) => {
           if (altKey) {
             if (VideoResizeKey[key]) {
               updateWindowSize(
@@ -137,7 +332,9 @@ const useVideoPlayer = ({
             } else if (key === "Enter") {
               toggleFullscreen();
             }
-          } else if (!ctrlKey) {
+          } else if (!ctrlKey && !(target instanceof HTMLButtonElement)) {
+            // Keys on the title bar's buttons, which share the window, don't
+            // also play or seek
             // eslint-disable-next-line default-case
             switch (key) {
               case " ":
@@ -159,80 +356,83 @@ const useVideoPlayer = ({
             }
           }
         });
-      setPlayer(videoPlayer);
+      setPlayer(videoPlayer as VideoPlayer);
       setLoading(false);
       if (!isYT) linkElement(id, "peekElement", videoElement);
-      argument?.(id, "play", () => videoPlayer.play());
-      argument?.(id, "pause", () => videoPlayer.pause());
-      argument?.(id, "paused", (callback?: (paused: boolean) => void) => {
-        if (callback) {
-          videoPlayer.on("pause", () => callback(true));
-          videoPlayer.on("play", () => callback(false));
-        }
-
-        return videoPlayer.paused();
-      });
+      videoPlayer.on("pause", () => argument(id, "paused", true));
+      videoPlayer.on("play", () => argument(id, "paused", false));
     });
-  }, [
-    argument,
-    containerRef,
-    id,
-    isYT,
-    linkElement,
-    setLoading,
-    updateWindowSize,
-  ]);
-  const maybeHideControlbar = useCallback(
-    (type?: string): void => {
-      const controlBar =
-        containerRef.current?.querySelector(".vjs-control-bar");
+  };
+  const maybeHideControlbar = (type?: string): void => {
+    const controlBar = containerRef.current?.querySelector(".vjs-control-bar");
 
-      if (controlBar instanceof HTMLElement) {
-        if (type === YT_TYPE) {
-          controlBar.classList.add("no-interaction");
-        } else {
-          controlBar.classList.remove("no-interaction");
-        }
-      }
-    },
-    [containerRef]
-  );
-  const loadVideo = useCallback(async () => {
-    if (player && url) {
-      try {
-        const source = await getSource();
-
-        initializedUrlRef.current = false;
-        player.src(source);
-        maybeHideControlbar(source.type);
-        prependFileToTitle(
-          isYT ? ytPlayer?.videoTitle || "YouTube" : basename(url)
-        );
-      } catch {
-        // Ignore player errors
-      }
+    if (controlBar instanceof HTMLElement) {
+      controlBar.classList.toggle("no-interaction", type === YT_TYPE);
     }
-  }, [
-    getSource,
-    isYT,
-    maybeHideControlbar,
-    player,
-    prependFileToTitle,
-    url,
-    ytPlayer,
-  ]);
+  };
+  const loadVideo = async (): Promise<void> => {
+    canvasMode(false, player as VideoPlayer & ControlBar);
+
+    if (player && url) {
+      await getSource()
+        .then(({ buffer, ...source }) => {
+          initializedUrlRef.current = false;
+          player.poster("");
+          player.src(source);
+          maybeHideControlbar(source.type);
+
+          // Read off the player so a title change doesn't reload the video
+          const { videoTitle } = ytPlayer || {};
+
+          prependFileToTitle(isYT ? videoTitle || "YouTube" : basename(url));
+
+          const extension = getExtension(source.url);
+          const isAudio =
+            extension === ".mp3" || AUDIO_FILE_EXTENSIONS.has(extension);
+          const videoElement = containerRef.current?.querySelector(
+            "video"
+          ) as HTMLVideoElement;
+
+          linkElement(
+            id,
+            "peekElement",
+            isYT || isAudio ? (componentWindow as HTMLElement) : videoElement
+          );
+          argument(id, "peekImage", "");
+
+          if (buffer && isAudio) {
+            getCoverArt(source.url, buffer).then((coverPicture) => {
+              if (coverPicture) {
+                const coverUrl = bufferToUrl(coverPicture);
+
+                player.poster(coverUrl);
+                argument(id, "peekImage", coverUrl);
+              }
+            });
+          }
+        })
+        .catch(() => {
+          // Ignore player errors
+        });
+    }
+  };
 
   useEffect(() => {
     if (loading && !player) {
-      loadFiles(libs).then(() => {
-        if (typeof window.videojs === "function") {
-          loadPlayer();
-        }
-      });
+      const maybeLoadPlayer = (): boolean => {
+        const isLibLoaded = typeof window.videojs === "function";
+
+        if (isLibLoaded) loadPlayer();
+
+        return isLibLoaded;
+      };
+
+      if (!maybeLoadPlayer()) loadFiles(libs).then(maybeLoadPlayer);
     }
 
     return () => {
       if (closing) {
+        codecBox.current?.exit?.();
         cleanUpSource();
         player?.dispose();
       }
@@ -242,6 +442,28 @@ const useVideoPlayer = ({
   useEffect(() => {
     if (!loading && !closing && player && url) loadVideo();
   }, [closing, loadVideo, loading, player, url]);
+
+  useEffect(() => {
+    // Cross-origin YouTube iframe swallows drops meant for the player
+    const allowDrop = (): void => {
+      const iframe = containerRef.current?.querySelector("iframe");
+
+      if (!iframe || iframe.style.pointerEvents === "none") return;
+
+      iframe.style.pointerEvents = "none";
+      // Mouse events don't fire mid-drag, so the next move means it ended
+      window.addEventListener(
+        "mousemove",
+        () => iframe.style.removeProperty("pointer-events"),
+        { once: true }
+      );
+    };
+
+    window.addEventListener("dragenter", allowDrop, { capture: true });
+
+    return () =>
+      window.removeEventListener("dragenter", allowDrop, { capture: true });
+  }, [containerRef]);
 };
 
 export default useVideoPlayer;

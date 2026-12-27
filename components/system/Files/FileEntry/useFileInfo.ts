@@ -3,14 +3,14 @@ import {
   getInfoWithExtension,
   getInfoWithoutExtension,
 } from "components/system/Files/FileEntry/functions";
-import { useFileSystem } from "contexts/fileSystem";
-import { isMountedFolder } from "contexts/fileSystem/functions";
+import { useFs, useRootFs } from "contexts/fileSystem";
+import { isMountedFolder } from "contexts/fileSystem/core";
 import { MOUNTABLE_EXTENSIONS } from "utils/constants";
 import { getExtension } from "utils/functions";
 
 export type FileInfo = {
   comment?: string;
-  getIcon?: true | ((signal: AbortSignal) => void | Promise<void>);
+  getIcon?: ((signal: AbortSignal) => Promise<void> | void) | true;
   icon: string;
   pid: string;
   subIcons?: string[];
@@ -36,7 +36,8 @@ const useFileInfo = (
     setInfo(newInfo);
     updatingInfo.current = false;
   };
-  const { fs, rootFs } = useFileSystem();
+  const fs = useFs();
+  const rootFs = useRootFs();
 
   useEffect(() => {
     if (
@@ -68,7 +69,16 @@ const useFileInfo = (
         getInfoWithExtension(fs, path, extension, updateInfo);
       }
     }
-  }, [fs, hasNewFolderIcon, info, isDirectory, isVisible, path, rootFs]);
+  }, [
+    fs,
+    hasNewFolderIcon,
+    info,
+    isDirectory,
+    isVisible,
+    path,
+    rootFs,
+    updateInfo,
+  ]);
 
   return [info, setInfo];
 };

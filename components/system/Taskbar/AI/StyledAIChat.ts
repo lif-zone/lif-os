@@ -1,8 +1,10 @@
-import { m as motion } from "framer-motion";
+import { m as motion } from "motion/react";
 import styled from "styled-components";
+import VisuallyHidden from "styles/common/VisuallyHidden";
 import { TASKBAR_HEIGHT } from "utils/constants";
 
 type StyledAIChatProps = {
+  $attachments: boolean;
   $primaryColor: string;
   $responding: boolean;
   $scrollbarVisible: boolean;
@@ -14,15 +16,68 @@ type StyledAIChatProps = {
 };
 
 const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
-  background-color: rgb(32, 32, 32);
-  border-left: 1px solid rgb(104, 104, 104);
+  background-color: rgb(32 32 32);
+  border-left: 1px solid rgb(104 104 104);
   bottom: ${TASKBAR_HEIGHT}px;
-  color: rgb(200, 200, 200);
+  color: rgb(200 200 200);
   font-size: 14px;
   height: calc(100% - ${TASKBAR_HEIGHT}px);
   position: absolute;
   right: 0;
   z-index: ${({ $zIndex }) => $zIndex};
+
+  .reply-status {
+    ${VisuallyHidden};
+  }
+
+  .attachments {
+    bottom: calc(16px + var(--composer-height, 90px) - 66px);
+    display: flex;
+    gap: 6px;
+    max-width: calc(100% - 124px);
+    overflow: hidden;
+    position: absolute;
+    right: 59px;
+    z-index: 1;
+
+    li {
+      flex-shrink: 0;
+      height: 54px;
+      position: relative;
+      width: 54px;
+    }
+
+    img {
+      border: 1px solid rgb(102 102 102);
+      border-radius: 6px;
+      height: 100%;
+      object-fit: cover;
+      width: 100%;
+    }
+
+    .remove {
+      background-color: rgb(45 45 45);
+      border: 1px solid rgb(102 102 102);
+      border-radius: 50%;
+      display: flex;
+      height: 18px;
+      place-content: center;
+      place-items: center;
+      position: absolute;
+      right: -5px;
+      top: -5px;
+      width: 18px;
+
+      > svg {
+        fill: #fff;
+        width: 8px;
+      }
+
+      &:hover {
+        background-color: rgb(65 65 65);
+      }
+    }
+  }
 
   section {
     &::-webkit-scrollbar {
@@ -35,13 +90,13 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
 
     &::-webkit-scrollbar-thumb {
       background-clip: content-box;
-      background-color: rgb(77, 77, 77);
+      background-color: rgb(77 77 77);
       border: 6px solid transparent;
       border-radius: 16px;
     }
 
     &::-webkit-scrollbar-thumb:hover {
-      background-color: rgb(121, 121, 121);
+      background-color: rgb(121 121 121);
     }
 
     display: flex;
@@ -82,7 +137,7 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
         place-items: center;
 
         .buttons {
-          border: 1px solid rgb(102, 102, 102);
+          border: 1px solid rgb(102 102 102);
           border-radius: 4px;
           display: flex;
           margin-bottom: 48px;
@@ -139,9 +194,33 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
           .person {
             background: ${({ $tertiaryColor }) => $tertiaryColor};
             border-radius: 50%;
-            fill: rgb(255, 255, 255, 45%);
+            fill: rgb(255 255 255 / 45%);
             padding: 5px;
           }
+        }
+      }
+
+      .thoughts {
+        border-left: 2px solid rgb(78 78 86);
+        color: rgb(166 166 166);
+        font-size: 13px;
+        margin: 12px 0 12px 41px;
+        overflow-wrap: anywhere;
+        padding-left: 10px;
+      }
+
+      .images {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 8px 0 0 36px;
+
+        img {
+          border: 1px solid rgb(65 65 65);
+          border-radius: 8px;
+          max-height: 160px;
+          max-width: 100%;
+          object-fit: contain;
         }
       }
 
@@ -158,20 +237,32 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
         }
       }
 
+      .thinking {
+        background-color: rgb(73 73 73);
+        border-radius: 6px;
+        color: #fff;
+        cursor: pointer;
+        font-family: ${({ theme }) => theme.formats.systemFont};
+        font-size: 12px;
+        letter-spacing: 0.5px;
+        margin-left: 30px;
+        padding: 7px 11px;
+
+        &.thinking-responding {
+          cursor: default;
+        }
+      }
+
       .message {
         cursor: text;
+        overflow-wrap: anywhere;
         padding-left: 36px;
         user-select: text;
         white-space: pre-line;
 
-        * {
-          cursor: text;
-          user-select: text;
-        }
-
         pre {
-          background-color: rgb(26, 26, 26);
-          border: 1px solid rgb(48, 48, 48);
+          background-color: rgb(26 26 26);
+          border: 1px solid rgb(48 48 48);
           border-radius: 5px;
           padding: 12px;
         }
@@ -179,24 +270,22 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
         code {
           white-space: pre-wrap;
 
-          &.language-js,
-          &.language-python {
-            &::before {
-              background-color: rgb(29, 29, 29);
-              border-top-left-radius: 5px;
-              border-top-right-radius: 5px;
-              display: flex;
-              font-family: ${({ theme }) => theme.formats.systemFont};
-              font-size: 15px;
-              font-weight: 600;
-              height: 40px;
-              left: -12px;
-              padding: 0 12px;
-              place-items: center;
-              position: relative;
-              top: -12px;
-              width: calc(100% + 24px);
-            }
+          &.language-js::before,
+          &.language-python::before {
+            background-color: rgb(29 29 29);
+            border-top-left-radius: 5px;
+            border-top-right-radius: 5px;
+            display: flex;
+            font-family: ${({ theme }) => theme.formats.systemFont};
+            font-size: 15px;
+            font-weight: 600;
+            height: 40px;
+            left: -12px;
+            padding: 0 12px;
+            place-items: center;
+            position: relative;
+            top: -12px;
+            width: calc(100% + 24px);
           }
 
           &.language-js::before {
@@ -213,19 +302,107 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
             visibility: visible;
           }
         }
+      }
 
-        p:last-child {
-          display: inline;
+      .thoughts,
+      .message {
+        * {
+          cursor: text;
+          user-select: text;
         }
+      }
 
-        pre:last-child {
-          display: inline-block;
+      .ai {
+        .markdown {
+          white-space: normal;
+
+          > * + *,
+          li > * + * {
+            margin-top: 12px;
+          }
+
+          h1,
+          h2,
+          h3,
+          h4,
+          h5,
+          h6 {
+            font-size: 14px;
+            font-weight: 600;
+          }
+
+          h1 {
+            font-size: 20px;
+          }
+
+          h2 {
+            font-size: 18px;
+          }
+
+          h3 {
+            font-size: 16px;
+          }
+
+          ol,
+          ul {
+            padding-left: 20px;
+          }
+
+          ol {
+            list-style: decimal;
+          }
+
+          ul {
+            list-style: disc;
+          }
+
+          li + li {
+            margin-top: 6px;
+          }
+
+          a {
+            color: ${({ $primaryColor }) => $primaryColor};
+            cursor: pointer;
+            text-decoration: underline;
+          }
+
+          blockquote {
+            border-left: 2px solid rgb(78 78 86);
+            color: rgb(200 200 200);
+            padding-left: 10px;
+          }
+
+          :not(pre) > code {
+            background-color: rgb(26 26 26);
+            border-radius: 4px;
+            padding: 1px 4px;
+          }
+
+          hr {
+            border-top: 1px solid rgb(65 65 65);
+          }
+
+          img {
+            max-width: 100%;
+          }
+
+          table {
+            border-collapse: collapse;
+            display: block;
+            overflow-x: auto;
+          }
+
+          td,
+          th {
+            border: 1px solid rgb(65 65 65);
+            padding: 4px 8px;
+          }
         }
       }
 
       .image-container {
-        background-color: rgb(240, 240, 240);
-        border: 1px solid rgb(102, 102, 102);
+        background-color: rgb(240 240 240);
+        border: 1px solid rgb(102 102 102);
         border-radius: 10px;
         margin-bottom: 18px;
         margin-top: 10px;
@@ -267,8 +444,9 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
         }
 
         .prompt {
-          color: rgb(15, 15, 15);
+          color: rgb(15 15 15);
           font-size: 12px;
+          overflow-wrap: anywhere;
           padding-bottom: 6px;
           padding-left: 6px;
         }
@@ -279,10 +457,10 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
           width: 100%;
 
           div {
-            background-color: rgb(230, 230, 230);
-            border: 1px solid rgb(220, 220, 220);
+            background-color: rgb(230 230 230);
+            border: 1px solid rgb(220 220 220);
             border-radius: 5px;
-            color: rgb(90, 90, 90);
+            color: rgb(90 90 90);
             font-size: 11.5px;
             padding: 5px;
             width: fit-content;
@@ -291,7 +469,7 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
       }
 
       .responding {
-        background-color: rgb(32, 32, 32);
+        background-color: rgb(32 32 32);
         bottom: 120px;
         display: flex;
         left: 0;
@@ -304,7 +482,7 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
         width: calc(100% - 32px);
 
         .stop {
-          background-color: rgb(45, 45, 45);
+          background-color: rgb(45 45 45);
           border: ${({ $primaryColor }) => `1px solid ${$primaryColor}`};
           border-radius: 8px;
           color: #fff;
@@ -318,11 +496,7 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
           place-items: center;
 
           &:hover {
-            background-color: rgb(50, 50, 50);
-          }
-
-          &.canceling {
-            background-color: rgb(42, 42, 42);
+            background-color: rgb(50 50 50);
           }
 
           .stop-icon {
@@ -345,7 +519,7 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
 
         &::before,
         &::after {
-          border-bottom: 1px solid rgb(48, 48, 48);
+          border-bottom: 1px solid rgb(48 48 48);
           content: "";
           flex: 1 1 0%;
           margin-top: 3px;
@@ -359,9 +533,12 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
           margin-inline-start: 5px;
         }
 
-        a {
+        button[type="button"] {
+          background-color: transparent;
           color: ${({ $primaryColor }) => $primaryColor};
           cursor: pointer;
+          font-family: inherit;
+          font-size: inherit;
           margin-left: 4px;
         }
 
@@ -398,12 +575,12 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
           width: 32px;
 
           &:hover {
-            background-color: rgb(45, 45, 45);
-            border: 1px solid rgb(65, 65, 65);
+            background-color: rgb(45 45 45);
+            border: 1px solid rgb(65 65 65);
           }
 
           &:active {
-            background-color: rgb(42, 42, 42);
+            background-color: rgb(42 42 42);
           }
 
           .control-icon {
@@ -424,7 +601,8 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
         }
 
         &:hover,
-        &.last {
+        &.last,
+        :root[data-keyboard] & {
           .control {
             visibility: visible;
           }
@@ -455,12 +633,12 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
           width: 36px;
 
           > svg {
-            fill: rgb(241, 241, 241);
+            fill: rgb(241 241 241);
             width: 12px;
           }
 
           &:hover {
-            background-color: rgb(49, 49, 49);
+            background-color: rgb(49 49 49);
           }
         }
       }
@@ -498,7 +676,34 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
       }
 
       &:active {
-        border: 1px solid rgb(32, 32, 32);
+        border: 1px solid rgb(32 32 32);
+      }
+    }
+
+    .add-image {
+      background-color: transparent;
+      border-radius: 5px;
+      bottom: 59px;
+      height: 36px;
+      position: absolute;
+      right: 19px;
+      width: 36px;
+
+      .image {
+        fill: rgb(206 206 206);
+        height: 20px;
+        pointer-events: none;
+        position: relative;
+        top: 1px;
+        width: 20px;
+      }
+
+      &:hover {
+        background-color: rgb(44 44 44);
+      }
+
+      &:active {
+        background-color: rgb(38 38 38);
       }
     }
 
@@ -528,13 +733,13 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
       }
 
       &:active {
-        background-color: rgb(38, 38, 38);
+        background-color: rgb(38 38 38);
       }
     }
 
     textarea {
-      background-color: rgb(31, 31, 31);
-      border: 1px solid rgb(102, 102, 102);
+      background-color: rgb(31 31 31);
+      border: 1px solid rgb(102 102 102);
       border-radius: 7px;
       bottom: 16px;
       color: #fff;
@@ -543,7 +748,8 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
       letter-spacing: 0.6px;
       min-height: 90px;
       overflow: hidden;
-      padding: 13px 44px 13px 15px;
+      padding: ${({ $attachments }) => ($attachments ? "77px" : "13px")} 44px
+        13px 15px;
       position: absolute;
       resize: none;
       right: 14px;
@@ -553,7 +759,7 @@ const StyledAIChat = styled(motion.section)<StyledAIChatProps>`
       width: calc(100% - 80px);
 
       &::placeholder {
-        color: rgb(206, 206, 206);
+        color: rgb(206 206 206);
       }
 
       &:focus {

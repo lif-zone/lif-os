@@ -23,7 +23,7 @@ const StyledTaskbarButton = styled(Button)<StyledTaskbarButtonProps>`
     width: ${({ theme }) => theme.sizes.taskbar.button.width}px;
   }
 
-  svg, img {
+  svg {
     height: ${({ theme }) => theme.sizes.taskbar.button.iconSize};
   }
 
@@ -38,7 +38,7 @@ const StyledTaskbarButton = styled(Button)<StyledTaskbarButtonProps>`
   }
 
   &:active {
-    background-color: hsla(0, 0%, 20%, 70%);
+    background-color: hsl(0 0% 20% / 70%);
 
     svg {
       fill: ${({ $highlight }) =>

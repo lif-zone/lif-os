@@ -1,17 +1,17 @@
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "styled-components";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+  celebrate,
+  CELEBRATIONS,
+  createCalendar,
+  type Calendar as ICalendar,
+} from "components/system/Taskbar/Calendar/functions";
 import { Down, Up } from "components/system/Taskbar/Calendar/Icons";
 import StyledCalendar from "components/system/Taskbar/Calendar/StyledCalendar";
-import {
-  CELEBRATIONS,
-  type Calendar as ICalendar,
-  celebrate,
-  createCalendar,
-} from "components/system/Taskbar/Calendar/functions";
 import useTaskbarItemTransition from "components/system/Taskbar/useTaskbarItemTransition";
 import Button from "styles/common/Button";
 import { FOCUSABLE_ELEMENT, PREVENT_SCROLL } from "utils/constants";
-import { haltEvent, hasFinePointer } from "utils/functions";
+import { haltEvent, hasFinePointer, label } from "utils/functions";
 import { spotlightEffect } from "utils/spotlightEffect";
 
 const DAY_NAMES = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -20,18 +20,18 @@ type CalendarProps = {
   toggleCalendar: (showCalendar?: boolean) => void;
 };
 
+const CLOCK_SELECTOR = "main>nav #clock";
+
 const Calendar: FC<CalendarProps> = ({ toggleCalendar }) => {
   const [date, setDate] = useState(() => new Date());
   const [calendar, setCalendar] = useState<ICalendar>(() =>
     createCalendar(date)
   );
-  const today = useMemo(() => new Date(), []);
-  const isCurrentDate = useMemo(
-    () =>
-      date.getMonth() === today.getMonth() &&
-      date.getFullYear() === today.getFullYear(),
-    [date, today]
-  );
+  // eslint-disable-next-line react/hook-use-state
+  const [today] = useState(() => new Date());
+  const isCurrentDate =
+    date.getMonth() === today.getMonth() &&
+    date.getFullYear() === today.getFullYear();
   const changeMonth = (direction: number): void => {
     const newDate = new Date(date);
     const newMonth = newDate.getMonth() + direction;
@@ -55,21 +55,24 @@ const Calendar: FC<CalendarProps> = ({ toggleCalendar }) => {
     },
   } = useTheme();
   const calendarTransition = useTaskbarItemTransition(maxHeight, false);
-  const finePointer = hasFinePointer();
+  // eslint-disable-next-line react/hook-use-state
+  const [finePointer] = useState(hasFinePointer);
+  const spotlightCell = (tdRef: HTMLTableCellElement | null): void => {
+    if (finePointer && tdRef && !tdRef.classList.contains("today")) {
+      spotlightEffect(tdRef, true, 2, true);
+    }
+  };
 
   useEffect(() => {
-    calendarRef.current?.addEventListener("blur", ({ relatedTarget }) => {
+    const calendarElement = calendarRef.current;
+    const onBlur = ({ relatedTarget }: FocusEvent): void => {
       if (relatedTarget instanceof HTMLElement) {
-        if (calendarRef.current?.contains(relatedTarget)) {
-          calendarRef.current?.focus(PREVENT_SCROLL);
+        if (calendarElement?.contains(relatedTarget)) return;
 
-          return;
-        }
-
-        const clockElement = document.querySelector("main>nav [role=timer]");
+        const clockElement = document.querySelector(CLOCK_SELECTOR);
 
         if (
-          clockElement instanceof HTMLDivElement &&
+          clockElement instanceof HTMLElement &&
           (clockElement === relatedTarget ||
             clockElement.contains(relatedTarget))
         ) {
@@ -78,16 +81,34 @@ const Calendar: FC<CalendarProps> = ({ toggleCalendar }) => {
       }
 
       toggleCalendar(false);
-    });
-    calendarRef.current?.focus(PREVENT_SCROLL);
+    };
+
+    calendarElement?.addEventListener("focusout", onBlur);
+    calendarElement?.focus(PREVENT_SCROLL);
+
+    return () => calendarElement?.removeEventListener("focusout", onBlur);
   }, [toggleCalendar]);
 
   return (
     calendar && (
       <StyledCalendar
         ref={calendarRef}
-        aria-label="Calendar"
+        aria-label="Date and Time Information"
+        id="calendar"
         onContextMenu={haltEvent}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            toggleCalendar(false);
+            document
+              .querySelector<HTMLElement>(CLOCK_SELECTOR)
+              ?.focus(PREVENT_SCROLL);
+          } else if (event.key === "PageUp" || event.key === "PageDown") {
+            haltEvent(event);
+            changeMonth(event.key === "PageUp" ? -1 : 1);
+          }
+        }}
+        role="dialog"
         {...calendarTransition}
         {...FOCUSABLE_ELEMENT}
       >
@@ -96,16 +117,19 @@ const Calendar: FC<CalendarProps> = ({ toggleCalendar }) => {
             <tr>
               <td colSpan={DAY_NAMES.length}>
                 <div>
-                  <header>
+                  <header aria-live="polite">
                     {`${date.toLocaleString("default", {
                       month: "long",
                     })}, ${date.getFullYear()}`}
                   </header>
-                  <nav>
-                    <Button onClick={() => changeMonth(-1)}>
+                  <nav role="presentation">
+                    <Button
+                      onClick={() => changeMonth(-1)}
+                      {...label("Previous")}
+                    >
                       <Up />
                     </Button>
-                    <Button onClick={() => changeMonth(1)}>
+                    <Button onClick={() => changeMonth(1)} {...label("Next")}>
                       <Down />
                     </Button>
                   </nav>
@@ -114,7 +138,9 @@ const Calendar: FC<CalendarProps> = ({ toggleCalendar }) => {
             </tr>
             <tr>
               {DAY_NAMES.map((dayName) => (
-                <td key={dayName}>{dayName}</td>
+                <th key={dayName} scope="col">
+                  {dayName}
+                </th>
               ))}
             </tr>
           </thead>
@@ -124,11 +150,8 @@ const Calendar: FC<CalendarProps> = ({ toggleCalendar }) => {
                 {week.map(([day, type]) => (
                   <td
                     key={`${day}${type}`}
-                    ref={(tdRef: HTMLTableCellElement) => {
-                      if (finePointer && type !== "today") {
-                        spotlightEffect(tdRef, true, 2, true);
-                      }
-                    }}
+                    ref={spotlightCell}
+                    aria-current={type === "today" ? "date" : undefined}
                     className={type}
                     onClick={(event) => {
                       if (CELEBRATIONS[date.getMonth() + 1]?.[day]) {
@@ -148,4 +171,4 @@ const Calendar: FC<CalendarProps> = ({ toggleCalendar }) => {
   );
 };
 
-export default memo(Calendar);
+export default Calendar;

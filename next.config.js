@@ -6,12 +6,15 @@ const bundleAnalyzer = process.env.npm_config_argv?.includes(
   "build:bundle-analyzer"
 );
 
+const path = require("path");
 const webpack = require("webpack");
 
 /**
  * @type {import("next").NextConfig}
  * */
 const nextConfig = {
+  agentRules: false,
+  allowedDevOrigins: ["**.*"],
   compiler: {
     reactRemoveProperties: isProduction,
     removeConsole: isProduction,
@@ -24,12 +27,40 @@ const nextConfig = {
       transpileTemplateLiterals: true,
     },
   },
-  devIndicators: {
-    buildActivityPosition: "top-right",
-  },
+  devIndicators: false,
+  headers: async () => [
+    {
+      source: "/:path*",
+      headers: [
+        {
+          key: "Cross-Origin-Opener-Policy",
+          value: "same-origin",
+        },
+        {
+          key: "Cross-Origin-Embedder-Policy",
+          value: "credentialless",
+        },
+      ],
+    },
+  ],
   output: "export",
   productionBrowserSourceMaps: false,
-  reactStrictMode: true,
+  reactCompiler: true,
+  reactProductionProfiling: false,
+  reactStrictMode: !isProduction,
+  // These ship syntax newer than the browserslist targets (e.g. ??=, #private)
+  transpilePackages: [
+    "@ffmpeg/ffmpeg",
+    "@jitl/quickjs-wasmfile-release-sync",
+    "@noble/ciphers",
+    "@noble/curves",
+    "@noble/hashes",
+    "@scure/base",
+    "mediainfo.js",
+    "multiformats",
+    "nostr-tools",
+    "prettier",
+  ],
   webpack: (config) => {
     config.plugins.push(
       new webpack.NormalModuleReplacementPlugin(/node:/, (resource) => {
@@ -37,7 +68,8 @@ const nextConfig = {
 
         switch (mod) {
           case "buffer":
-            resource.request = "buffer";
+          case "module":
+            resource.request = mod;
             break;
           case "stream":
             resource.request = "readable-stream";
@@ -51,12 +83,35 @@ const nextConfig = {
       })
     );
 
+    config.resolve.alias = config.resolve.alias || {};
+    config.resolve.alias["MediaInfoModule.wasm"] = path.resolve(
+      __dirname,
+      "public/System/mediainfo.js/MediaInfoModule.wasm"
+    );
+    config.resolve.alias["ani-cursor/dist/parser"] = path.resolve(
+      __dirname,
+      "node_modules/ani-cursor/dist/parser.js"
+    );
+
     config.resolve.fallback = config.resolve.fallback || {};
     config.resolve.fallback.module = false;
     config.resolve.fallback.perf_hooks = false;
 
     config.module.parser.javascript = config.module.parser.javascript || {};
     config.module.parser.javascript.dynamicImportFetchPriority = "high";
+
+    config.module.rules.push(
+      {
+        include: path.resolve(__dirname, "node_modules/Burn-My-Windows"),
+        test: /\.(frag|glsl|xml)$/,
+        type: "asset/source",
+      },
+      {
+        include: path.resolve(__dirname, "node_modules/stockfish/bin"),
+        test: /\.(js|wasm)$/,
+        type: "asset/resource",
+      }
+    );
 
     return config;
   },

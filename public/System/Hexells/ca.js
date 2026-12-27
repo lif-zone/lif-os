@@ -515,7 +515,7 @@ function createDenseInfo(gl, params, rootPath, onready) {
     return info;
 }
 
-class CA {
+globalThis.CA = class CA {
     constructor(gl, models, gridSize, rootPath, onready) {
         this.rootPath = rootPath;
         this.onready = onready || (()=>{});
@@ -732,4 +732,3 @@ class CA {
         twgl.drawBufferInfo(gl, this.quad);
     }
 }
-globalThis.CA = CA;

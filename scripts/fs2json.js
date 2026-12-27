@@ -1,4 +1,4 @@
-const { mkdir, readdir, readlink, stat, writeFile } = require("fs");
+const { existsSync, mkdir, readdir, readlink, stat, writeFile } = require("fs");
 const { basename, dirname, join, resolve: resolvePath } = require("path");
 
 const VERSION = 4;
@@ -10,11 +10,11 @@ const IDX_TARGET = 3;
 
 const args = process.argv.slice(2);
 const argPath = resolvePath(args[args.length - 1]);
-const excludedPaths = [];
+let excludedPaths = [];
 let outputPath = "";
 
 args.forEach((arg, index) => {
-  if (arg === "--exclude") excludedPaths.push(args[index + 1]);
+  if (arg === "--exclude") excludedPaths = args[index + 1].split(",");
   if (arg === "--out") outputPath = resolvePath(args[index + 1]);
 });
 
@@ -43,9 +43,10 @@ const fs2json = (dir) => {
           return;
         }
 
-        const includedFiles = files.filter(
-          (file) => !excludedPaths.includes(file)
-        );
+        const includedFiles =
+          dir === walkDir
+            ? files.filter((file) => !excludedPaths.includes(file))
+            : files;
 
         const recur = () => {
           const file = includedFiles.shift();
@@ -110,4 +111,6 @@ const fs2json = (dir) => {
   });
 };
 
-fs2json(resolvePath(argPath));
+// Optional dirs (e.g. gitignored public/private) are absent in CI
+if (existsSync(argPath)) fs2json(argPath);
+else console.info(`Skipping ${argPath} (not found)`);

@@ -1,13 +1,9 @@
-import { m as motion } from "framer-motion";
+import { m as motion } from "motion/react";
 import styled from "styled-components";
 import StyledTaskbarEntry from "components/system/Taskbar/TaskbarEntry/StyledTaskbarEntry";
 import { PEEK_MAX_WIDTH, TASKBAR_HEIGHT } from "utils/constants";
 
-type StyledPeekWindowProps = {
-  $offsetX: number;
-};
-
-const StyledPeekWindow = styled(motion.div)<StyledPeekWindowProps>`
+const StyledPeekWindow = styled(motion.div)`
   backdrop-filter: ${({ theme }) => `blur(${theme.sizes.taskbar.blur})`};
   background-color: ${({ theme }) => theme.colors.taskbar.background};
   border: ${({ theme }) => `1px solid ${theme.colors.taskbar.peekBorder}`};
@@ -18,18 +14,16 @@ const StyledPeekWindow = styled(motion.div)<StyledPeekWindowProps>`
   place-content: center;
   place-items: flex-start;
   position: fixed;
-  transform: ${({ $offsetX }) =>
-    $offsetX ? `translateX(${$offsetX}px)` : undefined};
 
   ${StyledTaskbarEntry}:hover & {
-    background-color: hsla(0, 0%, 25%, 85%);
+    background-color: hsl(0 0% 25% / 70%);
 
     &:active {
       background-color: ${({ theme }) => theme.colors.taskbar.activeForeground};
     }
   }
 
-  img {
+  canvas {
     height: ${({ theme }) => theme.sizes.taskbar.entry.peekImage.height}px;
     margin: ${({ theme }) => theme.sizes.taskbar.entry.peekImage.margin}px;
     max-height: ${PEEK_MAX_WIDTH}px;
@@ -40,7 +34,7 @@ const StyledPeekWindow = styled(motion.div)<StyledPeekWindowProps>`
   }
 
   button.close {
-    background-color: rgb(40, 40, 40);
+    background-color: rgb(40 40 40);
     height: 32px;
     position: absolute;
     right: 0;
@@ -48,16 +42,16 @@ const StyledPeekWindow = styled(motion.div)<StyledPeekWindowProps>`
     width: 32px;
 
     svg {
-      fill: rgb(252, 246, 247);
+      fill: rgb(252 246 247);
       width: 12px;
     }
 
     &:active {
-      background-color: rgb(139, 10, 20) !important;
+      background-color: rgb(139 10 20) !important;
     }
 
     &:hover {
-      background-color: rgb(194, 22, 36);
+      background-color: rgb(194 22 36);
     }
   }
 
@@ -71,8 +65,8 @@ const StyledPeekWindow = styled(motion.div)<StyledPeekWindowProps>`
     width: 100%;
 
     button {
-      background-color: rgb(70, 70, 70);
-      border: 1px solid rgb(46, 46, 46);
+      background-color: rgb(70 70 70);
+      border: 1px solid rgb(46 46 46);
       display: flex;
       height: 27px;
       place-content: center;
@@ -80,13 +74,13 @@ const StyledPeekWindow = styled(motion.div)<StyledPeekWindowProps>`
       width: 27px;
 
       &:active {
-        background-color: rgb(61, 96, 153) !important;
-        border: 1px solid rgb(49, 77, 122) !important;
+        background-color: rgb(61 96 153) !important;
+        border: 1px solid rgb(49 77 122) !important;
       }
 
       &:hover {
-        background-color: rgb(54, 101, 179);
-        border: 1px solid rgb(43, 81, 143);
+        background-color: rgb(54 101 179);
+        border: 1px solid rgb(43 81 143);
       }
 
       svg {

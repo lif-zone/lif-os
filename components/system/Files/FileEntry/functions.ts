@@ -1,18 +1,19 @@
 import { basename, dirname, join } from "path";
-import ini from "ini";
 import { type FSModule } from "browserfs/dist/node/core/FS";
 import type Stats from "browserfs/dist/node/core/node_fs_stats";
+import ini from "ini";
 import { monacoExtensions } from "components/apps/MonacoEditor/extensions";
 import extensions from "components/system/Files/FileEntry/extensions";
 import { type FileInfo } from "components/system/Files/FileEntry/useFileInfo";
 import { type FileStat } from "components/system/Files/FileManager/functions";
-import { get9pModifiedTime } from "contexts/fileSystem/core";
-import { isMountedFolder } from "contexts/fileSystem/functions";
+import { get9pModifiedTime, isMountedFolder } from "contexts/fileSystem/core";
 import { type RootFileSystem } from "contexts/fileSystem/useAsyncFs";
 import processDirectory from "contexts/process/directory";
+import shortcutCache from "public/.index/shortcutCache.json";
 import {
   AUDIO_FILE_EXTENSIONS,
   BASE_2D_CONTEXT_OPTIONS,
+  DECODED_VIDEO_FILE_EXTENSIONS,
   DEFAULT_LOCALE,
   DYNAMIC_EXTENSION,
   DYNAMIC_PREFIX,
@@ -26,8 +27,9 @@ import {
   ICON_GIF_SECONDS,
   IMAGE_FILE_EXTENSIONS,
   MAX_ICON_SIZE,
+  MAX_THUMBNAIL_FILE_SIZE,
   MOUNTED_FOLDER_ICON,
-  MP3_MIME_TYPE,
+  NATIVE_IMAGE_FORMATS,
   NEW_FOLDER_ICON,
   ONE_TIME_PASSIVE_EVENT,
   PHOTO_ICON,
@@ -42,16 +44,19 @@ import {
   VIDEO_FILE_EXTENSIONS,
   YT_ICON_CACHE,
 } from "utils/constants";
-import shortcutCache from "public/.index/shortcutCache.json" with {type: 'json'};
 import {
   blobToBase64,
+  bufferToBlob,
   bufferToUrl,
+  cleanUpBufferUrl,
   getExtension,
   getGifJs,
   getHtmlToImage,
   getMimeType,
+  getTZOffsetISOString,
   isSafari,
   isYouTubeUrl,
+  resizeImage,
 } from "utils/functions";
 
 type InternetShortcut = {
@@ -98,7 +103,7 @@ export const getIconFromIni = (
     fs.lstat(iniPath, (statError, stats) => {
       if (statError) resolve("");
       else if (stats && isExistingFile(stats)) {
-        import("public/.index/iniIcons.json", {with: {type: 'json'}}).then(({ default: iniCache }) =>
+        import("public/.index/iniIcons.json").then(({ default: iniCache }) =>
           resolve(iniCache[directory as keyof typeof iniCache] || "")
         );
       } else {
@@ -119,6 +124,7 @@ export const getIconFromIni = (
 const getDefaultFileViewer = (extension: string): string => {
   if (AUDIO_FILE_EXTENSIONS.has(extension)) return "VideoPlayer";
   if (VIDEO_FILE_EXTENSIONS.has(extension)) return "VideoPlayer";
+  if (DECODED_VIDEO_FILE_EXTENSIONS.has(extension)) return "VideoPlayer";
   if (IMAGE_FILE_EXTENSIONS.has(extension)) return "Photos";
   if (monacoExtensions.has(extension)) return "MonacoEditor";
 
@@ -150,26 +156,20 @@ export const getShortcutInfo = (
   contents?: Buffer,
   shortcutData?: InternetShortcut
 ): FileInfo => {
+  const parsed: unknown = ini.parse(contents?.toString() || "");
   const {
-    InternetShortcut: {
-      BaseURL: pid = "",
-      Comment: comment = "",
-      IconFile: icon = "",
-      Type: type = "",
-      URL: url = "",
-    } = {},
-  } = shortcutData
-    ? { InternetShortcut: shortcutData }
-    : ((ini.parse(contents?.toString() || "") || {}) as {
-        InternetShortcut: InternetShortcut;
-      });
+    BaseURL: pid = "",
+    Comment: comment = "",
+    IconFile: icon = "",
+    Type: type = "",
+    URL: url = "",
+  } = shortcutData ??
+  (parsed as { InternetShortcut?: InternetShortcut }).InternetShortcut ??
+  {};
 
   return {
     comment,
-    icon:
-      !icon && pid && pid !== "FileExplorer"
-        ? processDirectory[pid]?.icon
-        : icon,
+    icon,
     pid,
     type,
     url,
@@ -224,7 +224,8 @@ export const getCachedIconUrl = async (
             (readError, cachedIconData = Buffer.from("")) => {
               if (cachedIconData.length >= SMALLEST_PNG_SIZE) {
                 resolve(bufferToUrl(cachedIconData));
-              } else if (!readError) fs.unlink(cachedIconPath);
+              } else if (readError) resolve("");
+              else fs.unlink(cachedIconPath, () => resolve(""));
             }
           );
         }
@@ -236,33 +237,61 @@ const getIconsFromCache = (fs: FSModule, path: string): Promise<string[]> =>
   new Promise((resolve) => {
     const iconCacheDirectory = join(ICON_CACHE, path);
 
-    fs?.readdir(
-      iconCacheDirectory,
-      async (dirError, [firstIcon, ...otherIcons] = []) => {
-        if (dirError) resolve([]);
-        else {
-          resolve(
-            (
-              await Promise.all(
-                [firstIcon, otherIcons[otherIcons.length - 1]]
-                  .filter((icon) => icon?.endsWith(ICON_CACHE_EXTENSION))
-                  .map(
-                    (cachedIcon): Promise<string> =>
-                      // eslint-disable-next-line promise/param-names
-                      new Promise((resolveIcon) => {
-                        getCachedIconUrl(
-                          fs,
-                          join(iconCacheDirectory, cachedIcon)
-                        ).then(resolveIcon);
-                      })
-                  )
-              )
-            ).filter(Boolean)
-          );
-        }
+    fs?.readdir(iconCacheDirectory, async (dirError, possibleIcons = []) => {
+      if (dirError) resolve([]);
+      else {
+        const [firstIcon, ...otherIcons] = possibleIcons.filter((icon) =>
+          icon?.endsWith(ICON_CACHE_EXTENSION)
+        );
+
+        resolve(
+          (
+            await Promise.all(
+              [firstIcon, otherIcons[otherIcons.length - 1]]
+                .filter(Boolean)
+                .map(
+                  (cachedIcon): Promise<string> =>
+                    // eslint-disable-next-line promise/param-names
+                    new Promise((resolveIcon) => {
+                      getCachedIconUrl(
+                        fs,
+                        join(iconCacheDirectory, cachedIcon)
+                      ).then(resolveIcon);
+                    })
+                )
+            )
+          ).filter(Boolean)
+        );
       }
-    );
+    });
   });
+
+export const getCoverArt = async (
+  url: string,
+  buffer: Buffer,
+  signal?: AbortSignal
+): Promise<Buffer | undefined> => {
+  if (signal?.aborted) return undefined;
+
+  try {
+    const { parseBuffer, selectCover } = await import("music-metadata-browser");
+    const { common: { picture } = {} } = await parseBuffer(
+      buffer,
+      { mimeType: getMimeType(url), size: buffer.length },
+      { skipPostHeaders: true }
+    );
+
+    if (signal?.aborted) return undefined;
+
+    const { data: coverPicture } = selectCover(picture) || {};
+
+    return coverPicture;
+  } catch {
+    // Ignore failure to get cover art
+  }
+
+  return undefined;
+};
 
 export const getInfoWithoutExtension = (
   fs: FSModule,
@@ -325,7 +354,7 @@ export const getInfoWithExtension = (
   const subIcons: string[] = [];
   const getInfoByFileExtension = (
     icon?: string,
-    getIcon?: true | ((signal: AbortSignal) => void | Promise<void>)
+    getIcon?: ((signal: AbortSignal) => Promise<void> | void) | true
   ): void =>
     callback({
       getIcon,
@@ -338,175 +367,197 @@ export const getInfoWithExtension = (
     getInfoByFileExtension(PHOTO_ICON, (signal) =>
       fs.readFile(path, async (error, contents = Buffer.from("")) => {
         if (!error && contents.length > 0 && !signal.aborted) {
-          const { decodeImageToBuffer } = await import("utils/imageDecoder");
+          let image = contents;
+
+          if (!NATIVE_IMAGE_FORMATS.has(extension)) {
+            const { decodeImageToBuffer } = await import("utils/imageDecoder");
+
+            if (!signal.aborted) {
+              const decodedImage = await decodeImageToBuffer(
+                extension,
+                contents
+              );
+
+              if (decodedImage) image = decodedImage;
+            }
+          }
 
           if (!signal.aborted) {
-            const image = await decodeImageToBuffer(extension, contents);
-
-            if (image && !signal.aborted) {
-              getInfoByFileExtension(bufferToUrl(image, getMimeType(path)));
-            }
+            getInfoByFileExtension(bufferToUrl(image, getMimeType(path)));
           }
         }
       })
     );
 
   switch (extension) {
-    case SHORTCUT_EXTENSION:
-      {
-        const handleShortcut = ({
-          comment,
-          icon,
-          pid,
-          url,
-        }: FileInfo): void => {
-          const urlExt = getExtension(url);
+    case SHORTCUT_EXTENSION: {
+      const handleShortcut = ({ comment, icon, pid, url }: FileInfo): void => {
+        const urlExt = getExtension(url);
 
-          if (pid !== "ExternalURL") subIcons.push(SHORTCUT_ICON);
+        if (pid !== "ExternalURL") subIcons.push(SHORTCUT_ICON);
 
-          if (pid === "FileExplorer" && !icon) {
-            const getIcon = (): void => {
-              getIconFromIni(fs, url).then(
-                (iniIcon) =>
-                  iniIcon &&
+        if (pid === "FileExplorer" && !icon) {
+          const iconCallback = (newIcon?: string): void => {
+            if (!newIcon) return;
+
+            callback({
+              comment,
+              icon: newIcon,
+              pid,
+              subIcons,
+              url,
+            });
+          };
+          const getIcon = (): void => {
+            if (urlExt) {
+              getInfoWithExtension(fs, url, urlExt, ({ icon: extIcon }) =>
+                iconCallback(extIcon)
+              );
+            } else {
+              getIconFromIni(fs, url).then(iconCallback);
+            }
+          };
+
+          callback({
+            comment,
+            getIcon,
+            icon: processDirectory[pid]?.icon,
+            pid,
+            subIcons,
+            url,
+          });
+        } else if (
+          DYNAMIC_EXTENSION.has(urlExt) ||
+          DYNAMIC_PREFIX.some((prefix) => url.startsWith(prefix))
+        ) {
+          const isCachedUrl = DYNAMIC_EXTENSION.has(urlExt);
+          const cachedIconPath = join(
+            ICON_CACHE,
+            `${isCachedUrl ? url : path}${ICON_CACHE_EXTENSION}`
+          );
+
+          fs.lstat(cachedIconPath, (statError, cachedIconStats) => {
+            if (!statError && cachedIconStats) {
+              if (isExistingFile(cachedIconStats)) {
+                callback({
+                  comment,
+                  icon: cachedIconPath,
+                  pid,
+                  subIcons,
+                  url,
+                });
+              } else {
+                fs.readFile(cachedIconPath, (_readError, cachedIconData) =>
                   callback({
                     comment,
-                    icon: iniIcon,
+                    icon: bufferToUrl(cachedIconData as Buffer),
                     pid,
                     subIcons,
                     url,
                   })
-              );
-            };
+                );
+              }
+            } else {
+              getInfoWithExtension(fs, url, urlExt, (fileInfo) => {
+                const {
+                  getIcon,
+                  icon: urlIcon = icon,
+                  subIcons: fileSubIcons = [],
+                } = fileInfo;
 
-            callback({
-              comment,
-              getIcon,
-              icon: processDirectory[pid]?.icon,
-              pid,
-              subIcons,
-              url,
-            });
-          } else if (
-            DYNAMIC_EXTENSION.has(urlExt) ||
-            DYNAMIC_PREFIX.some((prefix) => url.startsWith(prefix))
-          ) {
-            const isCachedUrl = DYNAMIC_EXTENSION.has(urlExt);
-            const cachedIconPath = join(
-              ICON_CACHE,
-              `${isCachedUrl ? url : path}${ICON_CACHE_EXTENSION}`
-            );
+                if (fileSubIcons.length > 0) {
+                  subIcons.push(
+                    ...fileSubIcons.filter(
+                      (subIcon) => !subIcons.includes(subIcon)
+                    )
+                  );
+                }
 
-            fs.lstat(cachedIconPath, (statError, cachedIconStats) => {
-              if (!statError && cachedIconStats) {
-                if (isExistingFile(cachedIconStats)) {
-                  callback({
-                    comment,
-                    icon: cachedIconPath,
-                    pid,
-                    subIcons,
-                    url,
-                  });
-                } else {
-                  fs.readFile(cachedIconPath, (_readError, cachedIconData) =>
+                callback({
+                  comment,
+                  getIcon,
+                  icon: urlIcon,
+                  pid,
+                  subIcons,
+                  url,
+                });
+              });
+            }
+          });
+        } else if (isYouTubeUrl(url)) {
+          const ytId = new URL(url).pathname.replace("/", "");
+          const cachedIconPath = join(
+            YT_ICON_CACHE,
+            `${ytId}${ICON_CACHE_EXTENSION}`
+          );
+          const baseFileInfo = {
+            comment,
+            pid,
+            url,
+          };
+          const isDefaultIcon =
+            !icon || icon === processDirectory.VideoPlayer.icon;
+          const videoSubIcons = [processDirectory.VideoPlayer.icon];
+
+          callback({
+            ...baseFileInfo,
+            getIcon: isDefaultIcon
+              ? () =>
+                  fs.exists(cachedIconPath, (cachedIconExists) =>
+                    callback({
+                      ...baseFileInfo,
+                      icon: cachedIconExists
+                        ? cachedIconPath
+                        : `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`,
+                      subIcons: videoSubIcons,
+                    })
+                  )
+              : undefined,
+            icon: icon || processDirectory.VideoPlayer.icon,
+            subIcons: isDefaultIcon ? undefined : videoSubIcons,
+          });
+        } else {
+          callback({
+            comment,
+            getIcon: icon
+              ? undefined
+              : () =>
+                  getInfoWithExtension(fs, url, urlExt, ({ icon: extIcon }) =>
                     callback({
                       comment,
-                      icon: bufferToUrl(cachedIconData as Buffer),
+                      icon: extIcon || processDirectory[pid]?.icon,
                       pid,
                       subIcons,
                       url,
                     })
-                  );
-                }
-              } else {
-                getInfoWithExtension(fs, url, urlExt, (fileInfo) => {
-                  const {
-                    icon: urlIcon = icon,
-                    getIcon,
-                    subIcons: fileSubIcons = [],
-                  } = fileInfo;
+                  ),
+            icon: icon || UNKNOWN_ICON_PATH,
+            pid,
+            subIcons,
+            url,
+          });
+        }
+      };
 
-                  if (fileSubIcons.length > 0) {
-                    subIcons.push(
-                      ...fileSubIcons.filter(
-                        (subIcon) => !subIcons.includes(subIcon)
-                      )
-                    );
-                  }
-
-                  callback({
-                    comment,
-                    getIcon,
-                    icon: urlIcon,
-                    pid,
-                    subIcons,
-                    url,
-                  });
-                });
-              }
-            });
-          } else if (isYouTubeUrl(url)) {
-            const ytId = new URL(url).pathname.replace("/", "");
-            const cachedIconPath = join(
-              YT_ICON_CACHE,
-              `${ytId}${ICON_CACHE_EXTENSION}`
-            );
-            const baseFileInfo = {
-              comment,
-              pid,
-              url,
-            };
-            const isDefaultIcon = icon === processDirectory.VideoPlayer.icon;
-            const videoSubIcons = [processDirectory.VideoPlayer.icon];
-
-            callback({
-              ...baseFileInfo,
-              getIcon: isDefaultIcon
-                ? () =>
-                    fs.exists(cachedIconPath, (cachedIconExists) =>
-                      callback({
-                        ...baseFileInfo,
-                        icon: cachedIconExists
-                          ? cachedIconPath
-                          : `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`,
-                        subIcons: videoSubIcons,
-                      })
-                    )
-                : undefined,
-              icon: icon || processDirectory.VideoPlayer.icon,
-              subIcons: icon && !isDefaultIcon ? videoSubIcons : undefined,
-            });
-          } else {
-            callback({
-              comment,
-              icon: icon || UNKNOWN_ICON_PATH,
-              pid,
-              subIcons,
-              url,
-            });
-          }
-        };
-
-        fs.lstat(path, (statError, stats) => {
-          if (statError) getInfoByFileExtension();
-          else if (isExistingFile(stats)) {
-            handleShortcut(getCachedShortcut(path));
-          } else {
-            fs.readFile(path, (readError, contents): void => {
-              if (readError || !contents) getInfoByFileExtension();
-              else handleShortcut(getShortcutInfo(contents));
-            });
-          }
-        });
-      }
+      fs.lstat(path, (statError, stats) => {
+        if (statError) getInfoByFileExtension();
+        else if (isExistingFile(stats)) {
+          handleShortcut(getCachedShortcut(path));
+        } else {
+          fs.readFile(path, (readError, contents): void => {
+            if (readError || !contents) getInfoByFileExtension();
+            else handleShortcut(getShortcutInfo(contents));
+          });
+        }
+      });
       break;
+    }
     case ".exe":
       getInfoByFileExtension("/System/Icons/executable.webp", (signal) =>
         fs.readFile(path, async (error, contents = Buffer.from("")) => {
           if (!error && contents.length > 0 && !signal.aborted) {
-            const { extractExeIcon } = await import(
-              "components/system/Files/FileEntry/exeIcons"
-            );
+            const { extractExeIcon } =
+              await import("components/system/Files/FileEntry/exeIcons");
             const exeIcon = await extractExeIcon(contents);
 
             if (exeIcon && !signal.aborted) {
@@ -516,34 +567,21 @@ export const getInfoWithExtension = (
         })
       );
       break;
+    case ".flac":
+    case ".m4a":
     case ".mp3":
       getInfoByFileExtension(
-        `/System/Icons/${extensions[".mp3"].icon as string}.webp`,
+        extension === ".mp3"
+          ? `/System/Icons/${extensions[".mp3"].icon as string}.webp`
+          : undefined,
         (signal) =>
           fs.readFile(path, (error, contents = Buffer.from("")) => {
             if (!error && !signal.aborted) {
-              import("music-metadata-browser").then(
-                ({ parseBuffer, selectCover }) => {
-                  if (signal.aborted) return;
-
-                  parseBuffer(
-                    contents,
-                    {
-                      mimeType: MP3_MIME_TYPE,
-                      size: contents.length,
-                    },
-                    { skipPostHeaders: true }
-                  ).then(({ common: { picture } = {} }) => {
-                    if (signal.aborted) return;
-
-                    const { data: coverPicture } = selectCover(picture) || {};
-
-                    if (coverPicture) {
-                      getInfoByFileExtension(bufferToUrl(coverPicture));
-                    }
-                  });
+              getCoverArt(path, contents, signal).then((coverPicture) => {
+                if (coverPicture) {
+                  getInfoByFileExtension(bufferToUrl(coverPicture));
                 }
-              );
+              });
             }
           })
       );
@@ -572,10 +610,12 @@ export const getInfoWithExtension = (
             containerElement.style.overflow = "hidden";
             containerElement.style.opacity = "0";
             containerElement.style.userSelect = "none";
-            // eslint-disable-next-line deprecation/deprecation
+            // eslint-disable-next-line typescript/no-deprecated
             containerElement.style.webkitUserSelect = "none";
 
             containerElement.innerHTML = contents.toString();
+            containerElement.setAttribute("aria-hidden", "true");
+            containerElement.inert = true;
 
             document.body.append(containerElement);
 
@@ -589,7 +629,7 @@ export const getInfoWithExtension = (
                 },
               });
             } catch {
-              // Ignore failure to captrure
+              // Ignore failure to capture
             }
 
             containerElement.remove();
@@ -619,7 +659,22 @@ export const getInfoWithExtension = (
                 { signal, ...ONE_TIME_PASSIVE_EVENT }
               );
               imageIcon.decoding = "async";
-              imageIcon.src = bufferToUrl(contents, getMimeType(path));
+
+              const mimeType = getMimeType(path);
+
+              if (
+                contents.length > MAX_THUMBNAIL_FILE_SIZE &&
+                extension !== ".svg"
+              ) {
+                resizeImage(
+                  bufferToBlob(contents, mimeType),
+                  MAX_ICON_SIZE
+                ).then((resizedBlob) => {
+                  imageIcon.src = URL.createObjectURL(resizedBlob);
+                });
+              } else {
+                imageIcon.src = bufferToUrl(contents, mimeType);
+              }
             }
           })
         );
@@ -658,6 +713,7 @@ export const getInfoWithExtension = (
                   const processFrame = (): void => {
                     if (!context || !canvas.width || !canvas.height) return;
 
+                    context.imageSmoothingQuality = "high";
                     context.drawImage(video, 0, 0, canvas.width, canvas.height);
                     gif.addFrame(
                       context.getImageData(0, 0, canvas.width, canvas.height),
@@ -672,6 +728,7 @@ export const getInfoWithExtension = (
                           gif.freeWorkers.forEach((worker) =>
                             worker?.terminate()
                           );
+                          cleanUpBufferUrl(video.src);
                         })
                         .render();
                     }
@@ -733,6 +790,13 @@ export const getInfoWithExtension = (
                 { signal, ...ONE_TIME_PASSIVE_EVENT }
               );
 
+              if (signal.aborted) return;
+
+              signal.addEventListener(
+                "abort",
+                () => cleanUpBufferUrl(video.src),
+                ONE_TIME_PASSIVE_EVENT
+              );
               video.src = bufferToUrl(
                 contents,
                 isSafari()
@@ -755,6 +819,7 @@ export const filterSystemFiles =
 
 type WrapData = {
   lines: string[];
+  truncatedText: string;
   width: number;
 };
 
@@ -790,47 +855,61 @@ export const getTextWrapData = (
   text: string,
   fontSize: string,
   fontFamily: string,
-  maxWidth?: number
+  maxWidth: number
 ): WrapData => {
   const lines = [""];
-
   const totalWidth = measureText(text, fontSize, fontFamily);
+  let truncatedText = "";
 
-  if (!maxWidth) return { lines: [text], width: totalWidth };
-
-  if (totalWidth > maxWidth) {
-    const words = text.split(" ");
-
-    [...text].forEach((character) => {
-      const lineIndex = lines.length - 1;
-      const lineText = `${lines[lineIndex]}${character}`;
-      const lineWidth = measureText(lineText, fontSize, fontFamily);
-
-      if (lineWidth > maxWidth) {
-        const spacesInLine = lineText.split(" ").length - 1;
-        const lineWithWords = words.splice(0, spacesInLine).join(" ");
-
-        if (
-          lines.length === 1 &&
-          spacesInLine > 0 &&
-          lines[0] !== lineWithWords
-        ) {
-          lines[0] = lineText.slice(0, lineWithWords.length);
-          lines.push(lineText.slice(lineWithWords.length));
-        } else {
-          lines.push(character);
-        }
-      } else {
-        lines[lineIndex] = lineText;
-      }
-    });
+  if (totalWidth <= maxWidth) {
+    return { lines: [text], truncatedText: text, width: totalWidth };
   }
+
+  [...text].forEach((character, characterIndex) => {
+    const currentLineIndex = lines.length - 1;
+
+    if (currentLineIndex < 2) truncatedText += character;
+
+    const isEmptyLine =
+      lines[currentLineIndex] === "" || lines[currentLineIndex] === " ";
+    const isSpaceCharacter = character === " ";
+
+    if (isEmptyLine && isSpaceCharacter) {
+      lines[currentLineIndex] = "";
+      return;
+    }
+
+    const newLineText = `${lines[currentLineIndex]}${character}`;
+    const newLineWidth = measureText(newLineText, fontSize, fontFamily);
+
+    if (newLineWidth > maxWidth) {
+      if (currentLineIndex === 1) truncatedText = truncatedText.slice(0, -1);
+
+      if (text[characterIndex + 1] === " " || !newLineText.includes(" ")) {
+        lines.push(character);
+      } else {
+        const lastSpaceIndex = newLineText.lastIndexOf(" ");
+
+        lines[currentLineIndex] = newLineText.slice(0, lastSpaceIndex);
+
+        lines.push(newLineText.slice(lastSpaceIndex + 1));
+      }
+    } else {
+      lines[currentLineIndex] = newLineText;
+    }
+  });
 
   return {
     lines,
+    truncatedText,
     width: Math.min(maxWidth, totalWidth),
   };
 };
+
+const dateModifiedFormaters = new Map<
+  Intl.DateTimeFormatOptions,
+  Intl.DateTimeFormat
+>();
 
 export const getDateModified = (
   path: string,
@@ -838,8 +917,15 @@ export const getDateModified = (
   format: Intl.DateTimeFormatOptions
 ): string => {
   const modifiedTime = getModifiedTime(path, fullStats);
-  const date = new Date(modifiedTime).toISOString().slice(0, 10);
-  const time = new Intl.DateTimeFormat(DEFAULT_LOCALE, format).format(
+  const date = getTZOffsetISOString(modifiedTime).slice(0, 10);
+  let formatter: Intl.DateTimeFormat | undefined;
+
+  if (!dateModifiedFormaters.has(format)) {
+    formatter = new Intl.DateTimeFormat(DEFAULT_LOCALE, format);
+    dateModifiedFormaters.set(format, formatter);
+  }
+
+  const time = (formatter || dateModifiedFormaters.get(format))?.format(
     modifiedTime
   );
 

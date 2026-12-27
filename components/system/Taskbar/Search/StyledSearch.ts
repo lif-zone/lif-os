@@ -1,13 +1,14 @@
-import { m as motion } from "framer-motion";
+import { m as motion } from "motion/react";
 import styled from "styled-components";
 import { SINGLE_LINE_HEIGHT_ADDITION } from "components/system/Taskbar/Search";
 import TaskbarPanel from "components/system/Taskbar/TaskbarPanel";
+import VisuallyHidden from "styles/common/VisuallyHidden";
 
 type StyledSearchProps = {
   $singleLine: boolean;
 };
 
-const StyledSearch = styled(motion.nav)<StyledSearchProps>`
+const StyledSearch = styled(motion.section)<StyledSearchProps>`
   ${({ $singleLine, theme }) =>
     TaskbarPanel(
       theme.sizes.search.maxHeight +
@@ -18,6 +19,10 @@ const StyledSearch = styled(motion.nav)<StyledSearchProps>`
     )}
 
   backdrop-filter: ${({ theme }) => `blur(${theme.sizes.taskbar.panelBlur})`};
+
+  .results-status {
+    ${VisuallyHidden};
+  }
 
   @keyframes fade-in {
     0% {
@@ -35,7 +40,7 @@ const StyledSearch = styled(motion.nav)<StyledSearchProps>`
     input {
       appearance: none;
       background-color: #fff;
-      border: 2px solid rgb(0, 120, 215);
+      border: 2px solid rgb(0 120 215);
       border-radius: 0;
       color: #000;
       font-size: 15px;
@@ -89,7 +94,7 @@ const StyledSearch = styled(motion.nav)<StyledSearchProps>`
     }
 
     .tab {
-      color: rgb(175, 175, 175);
+      color: rgb(175 175 175);
       display: flex;
       flex-direction: column;
       height: ${({ theme }) =>
@@ -113,7 +118,7 @@ const StyledSearch = styled(motion.nav)<StyledSearchProps>`
       }
 
       svg {
-        fill: rgb(115, 115, 115);
+        fill: rgb(115 115 115);
         height: 128px;
         width: 128px;
       }
@@ -125,7 +130,7 @@ const StyledSearch = styled(motion.nav)<StyledSearchProps>`
       top: 15px;
 
       .close-button svg {
-        fill: rgb(200, 200, 200);
+        fill: rgb(200 200 200);
         height: 14px;
 
         &:hover {

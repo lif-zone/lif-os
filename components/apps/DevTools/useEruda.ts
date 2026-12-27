@@ -1,12 +1,13 @@
-import { useEffect } from "react";
 import { type default as Eruda, type InitOptions } from "eruda";
+import { useEffect } from "react";
 import { type ContainerHookProps } from "components/system/Apps/AppContainer";
-import { useProcesses } from "contexts/process";
+import { useProcess } from "contexts/process";
 import { loadFiles, viewWidth } from "utils/functions";
 
 declare global {
   interface Window {
     eruda?: typeof Eruda;
+    erudaMonitor: Parameters<(typeof Eruda)["add"]>[0];
   }
 }
 
@@ -20,7 +21,8 @@ const config: InitOptions = {
   useShadowDom: false,
 };
 
-const FULL_TOOLBAR_WIDTH = 395;
+const FULL_TOOLBAR_WIDTH = 455;
+const SOURCES_BUTTON_WIDTH = 62;
 const RESOURCES_BUTTON_WIDTH = 74;
 
 const useEruda = ({
@@ -30,8 +32,7 @@ const useEruda = ({
   setLoading,
   url,
 }: ContainerHookProps): void => {
-  const { processes: { [id]: { closing = false, libs = [] } = {} } = {} } =
-    useProcesses();
+  const { closing = false, libs = [] } = useProcess(id);
 
   useEffect(() => {
     loadFiles(libs).then(() => {
@@ -42,19 +43,37 @@ const useEruda = ({
         const vw = viewWidth();
 
         if (container) {
+          const tool = ["console", "elements", "network"];
+
+          if (vw >= FULL_TOOLBAR_WIDTH - RESOURCES_BUTTON_WIDTH) {
+            tool.push("resources");
+          }
+
+          if (vw >= FULL_TOOLBAR_WIDTH) {
+            tool.push("sources");
+          }
+
           window.eruda.init({
             ...config,
             container,
+            tool,
           });
-          window.eruda.remove("info");
-          window.eruda.remove("snippets");
-          if (vw < FULL_TOOLBAR_WIDTH) {
-            window.eruda.remove("resources");
+
+          if (
+            vw >
+            FULL_TOOLBAR_WIDTH - RESOURCES_BUTTON_WIDTH - SOURCES_BUTTON_WIDTH
+          ) {
+            window.eruda.add(window.erudaMonitor);
           }
-          if (vw < FULL_TOOLBAR_WIDTH - RESOURCES_BUTTON_WIDTH) {
-            window.eruda.remove("sources");
-          }
+
           window.eruda.show();
+
+          const firstFileEntry = document.querySelector("main > ol > li");
+
+          if (firstFileEntry instanceof HTMLLIElement) {
+            window.eruda.get("elements").select(firstFileEntry);
+          }
+
           setLoading(false);
         }
       }

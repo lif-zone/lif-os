@@ -1,3 +1,4 @@
+import { basename } from "path";
 import {
   HIGH_PRIORITY_REQUEST,
   MILLISECONDS_IN_SECOND,
@@ -6,10 +7,8 @@ import {
 
 let IPFS_GATEWAY_URL = "";
 
-export const IPFS_GATEWAY_URLS = [
-  "https://<CID>.ipfs.cf-ipfs.com/",
+const IPFS_GATEWAY_URLS = [
   "https://<CID>.ipfs.dweb.link/",
-  "https://cloudflare-ipfs.com/ipfs/<CID>/",
   "https://gateway.ipfs.io/ipfs/<CID>/",
 ];
 
@@ -65,11 +64,12 @@ export const getIpfsGatewayUrl = async (
     if (!IPFS_GATEWAY_URL) return "";
   }
 
-  const { pathname, protocol, search } = new URL(ipfsUrl);
+  const { hostname, pathname, protocol, search } = new URL(ipfsUrl);
 
   if (protocol !== "ipfs:") return "";
 
-  const [cid = "", ...path] = pathname.split("/").filter(Boolean);
+  const fullPath = `${hostname}${pathname}`;
+  const [cid = "", ...path] = fullPath.split("/").filter(Boolean);
   const { CID } = await import("multiformats");
 
   return `${IPFS_GATEWAY_URL.replace(
@@ -82,17 +82,24 @@ export const getIpfsFileName = async (
   ipfsUrl: string,
   ipfsData: Buffer
 ): Promise<string> => {
-  const { pathname, searchParams } = new URL(ipfsUrl);
+  const { hostname, pathname, searchParams } = new URL(ipfsUrl);
   const fileName = searchParams.get("filename");
 
-  if (fileName) return fileName;
+  if (fileName) return basename(fileName);
 
-  const { fileTypeFromBuffer } = await import("file-type");
-  const { ext = "" } = (await fileTypeFromBuffer(ipfsData)) || {};
+  let ext = "";
 
-  return `${pathname.split("/").filter(Boolean).join("_")}${
-    ext ? `.${ext}` : ""
-  }`;
+  try {
+    const { fileTypeFromBuffer } = await import("file-type");
+
+    ext = (await fileTypeFromBuffer(ipfsData))?.ext || "";
+  } catch {
+    // file-type fails to parse in older browsers (regex v flag)
+  }
+
+  const fullPath = `${hostname}${pathname}`;
+
+  return `${fullPath.split("/").filter(Boolean).join("_")}${ext ? `.${ext}` : ""}`;
 };
 
 export const getIpfsResource = async (ipfsUrl: string): Promise<Buffer> => {

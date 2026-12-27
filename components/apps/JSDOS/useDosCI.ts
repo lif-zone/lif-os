@@ -1,21 +1,17 @@
-import { basename, dirname, join } from "path";
-import { useCallback, useEffect, useState } from "react";
-import { type DosInstance } from "emulators-ui/dist/types/js-dos";
+import { basename, join } from "path";
 import { type CommandInterface } from "emulators";
+import { type DosInstance } from "emulators-ui/dist/types/js-dos";
+import { useEffect, useState } from "react";
 import {
   globals,
   saveExtension,
   zipConfigFiles,
 } from "components/apps/JSDOS/config";
 import useTitle from "components/system/Window/useTitle";
-import { useFileSystem } from "contexts/fileSystem";
-import { useProcesses } from "contexts/process";
-import {
-  ICON_CACHE,
-  ICON_CACHE_EXTENSION,
-  SAVE_PATH,
-  TRANSITIONS_IN_MILLISECONDS,
-} from "utils/constants";
+import { useFileSystemActions } from "contexts/fileSystem";
+import { hasProcess, useProcess, useProcessesActions } from "contexts/process";
+import { useSnapshots } from "hooks/useSnapshots";
+import { SAVE_PATH, TRANSITIONS_IN_MILLISECONDS } from "utils/constants";
 import {
   bufferToUrl,
   cleanUpBufferUrl,
@@ -23,6 +19,7 @@ import {
   imgDataToBuffer,
 } from "utils/functions";
 import { cleanUpGlobals } from "utils/globals";
+import { loadZipFunctions } from "utils/loaders";
 
 const addJsDosConfig = async (
   buffer: Buffer,
@@ -45,81 +42,65 @@ const addJsDosConfig = async (
 const useDosCI = (
   id: string,
   url: string,
-  containerRef: React.MutableRefObject<HTMLDivElement | null>,
+  containerRef: React.RefObject<HTMLDivElement | null>,
   dosInstance?: DosInstance
 ): CommandInterface | undefined => {
   const { appendFileToTitle } = useTitle(id);
-  const { exists, mkdirRecursive, readFile, updateFolder, writeFile } =
-    useFileSystem();
-  const {
-    linkElement,
-    processes: { [id]: process },
-  } = useProcesses();
-  const { closing } = process || {};
+  const { exists, readFile } = useFileSystemActions();
+  const { argument, linkElement } = useProcessesActions();
+  const process = useProcess(id);
+  const { closing } = process;
   const [dosCI, setDosCI] = useState<
     Record<string, CommandInterface | undefined>
   >({});
-  const closeBundle = useCallback(
-    async (bundleUrl: string, screenshot?: Buffer, closeInstance = false) => {
-      const saveName = `${basename(bundleUrl)}${saveExtension}`;
+  const { createSnapshot } = useSnapshots();
+  const closeBundle = async (
+    bundleUrl: string,
+    screenshot?: Buffer,
+    closeInstance = false
+  ): Promise<void> => {
+    if (dosCI[bundleUrl]) {
+      await createSnapshot(
+        `${basename(bundleUrl)}${saveExtension}`,
+        Buffer.from(((await dosCI[bundleUrl].persist()) as Uint8Array) || []),
+        screenshot
+      );
+    }
 
-      if (!(await exists(SAVE_PATH))) {
-        await mkdirRecursive(SAVE_PATH);
-        updateFolder(dirname(SAVE_PATH));
+    if (closeInstance) {
+      try {
+        if (dosInstance) await dosInstance.stop();
+        if (dosCI[bundleUrl]) await dosCI[bundleUrl].exit();
+      } catch {
+        // Ignore errors during closing
       }
+    }
+  };
+  const takeScreenshot = async (
+    fileUrl: string
+  ): Promise<Buffer | undefined> => {
+    const imageData = await dosCI[fileUrl]?.screenshot();
 
-      const savePath = join(SAVE_PATH, saveName);
-
-      if (
-        dosCI[bundleUrl] !== undefined &&
-        (await writeFile(
-          savePath,
-          Buffer.from((await dosCI[bundleUrl].persist()) || []),
-          true
-        ))
-      ) {
-        if (screenshot) {
-          const iconCacheRootPath = join(ICON_CACHE, SAVE_PATH);
-          const iconCachePath = join(
-            ICON_CACHE,
-            `${savePath}${ICON_CACHE_EXTENSION}`
-          );
-
-          if (!(await exists(iconCacheRootPath))) {
-            await mkdirRecursive(iconCacheRootPath);
-            updateFolder(dirname(SAVE_PATH));
-          }
-
-          await writeFile(iconCachePath, screenshot, true);
-        }
-
-        updateFolder(SAVE_PATH, saveName);
-      }
-
-      if (closeInstance) {
-        try {
-          await dosInstance?.stop();
-          await dosCI[bundleUrl]?.exit();
-        } catch {
-          // Ignore errors during closing
-        }
-      }
-    },
-    [dosCI, dosInstance, exists, mkdirRecursive, updateFolder, writeFile]
-  );
-  const loadBundle = useCallback(async () => {
+    return imageData ? imgDataToBuffer(imageData) : undefined;
+  };
+  const loadBundle = async (): Promise<void> => {
     const [currentUrl] = Object.keys(dosCI);
 
     if (typeof currentUrl === "string") {
-      await closeBundle(currentUrl);
+      await closeBundle(currentUrl, await takeScreenshot(currentUrl));
       setDosCI({ [url]: undefined });
     }
 
-    const urlBuffer = url ? await readFile(url) : Buffer.from("");
+    const [urlBuffer, { zipAsync }] = await Promise.all([
+      url ? readFile(url) : Promise.resolve(Buffer.from("")),
+      loadZipFunctions(),
+    ]);
     const extension = getExtension(url);
-    const { zipAsync } = await import("utils/zipFunctions");
-    const zippedPayload = async (buffer: Buffer): Promise<Buffer> =>
-      Buffer.from(await zipAsync({ [basename(url)]: buffer }));
+    const zippedPayload = async (buffer: Buffer): Promise<Buffer> => {
+      const fileName = basename(url);
+
+      return Buffer.from(await zipAsync({ [fileName]: buffer }));
+    };
     const zipBufferToUrl = async (buffer: Buffer): Promise<string> =>
       bufferToUrl(await addJsDosConfig(buffer, readFile));
     const zipBuffer =
@@ -146,40 +127,35 @@ const useDosCI = (
       const canvas = containerRef.current?.querySelector("canvas");
 
       if (canvas instanceof HTMLCanvasElement) {
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", "Screen");
         linkElement(id, "peekElement", canvas);
         setDosCI({ [url]: ci });
         appendFileToTitle(basename(url));
+        argument(id, "mute", () => {
+          ci.mute();
+          argument(id, "muted", true);
+        });
+        argument(id, "unmute", () => {
+          ci.unmute();
+          argument(id, "muted", false);
+        });
         cleanUpBufferUrl(bundleURL);
         if (stateUrl) cleanUpBufferUrl(stateUrl);
         cleanUpGlobals(globals);
       }
     }
-  }, [
-    appendFileToTitle,
-    closeBundle,
-    containerRef,
-    dosCI,
-    dosInstance,
-    exists,
-    id,
-    linkElement,
-    readFile,
-    url,
-  ]);
+  };
 
   useEffect(() => {
-    if (process && !closing && dosInstance && !(url in dosCI)) {
+    if (hasProcess(process) && !closing && dosInstance && !(url in dosCI)) {
+      // eslint-disable-next-line react/set-state-in-effect -- False positive: state is only set after an await
       loadBundle();
     }
 
     return () => {
       if (closing) {
         if (url) {
-          const takeScreenshot = async (): Promise<Buffer | undefined> => {
-            const imageData = await dosCI[url]?.screenshot();
-
-            return imageData ? imgDataToBuffer(imageData) : undefined;
-          };
           const scheduleSaveState = (screenshot?: Buffer): void => {
             window.setTimeout(
               () => closeBundle(url, screenshot, closing),
@@ -187,13 +163,22 @@ const useDosCI = (
             );
           };
 
-          takeScreenshot().then(scheduleSaveState).catch(scheduleSaveState);
+          takeScreenshot(url).then(scheduleSaveState).catch(scheduleSaveState);
         } else {
           dosInstance?.stop();
         }
       }
     };
-  }, [closeBundle, closing, dosCI, dosInstance, loadBundle, process, url]);
+  }, [
+    closeBundle,
+    closing,
+    dosCI,
+    dosInstance,
+    loadBundle,
+    process,
+    takeScreenshot,
+    url,
+  ]);
 
   return dosCI[url];
 };

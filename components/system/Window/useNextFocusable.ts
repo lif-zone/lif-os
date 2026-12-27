@@ -1,14 +1,7 @@
-import { useProcesses } from "contexts/process";
-import { useSession } from "contexts/session";
+import { useNextFocusableId } from "contexts/process";
+import { useStackOrder } from "contexts/session";
 
-const useNextFocusable = (id: string): string => {
-  const { stackOrder = [] } = useSession();
-  const { processes } = useProcesses();
-  const nextFocusableId = stackOrder.find(
-    (stackId) => stackId !== id && !processes?.[stackId]?.minimized
-  );
-
-  return nextFocusableId || "";
-};
+const useNextFocusable = (id: string): string =>
+  useNextFocusableId(id, useStackOrder());
 
 export default useNextFocusable;

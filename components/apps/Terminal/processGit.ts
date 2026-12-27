@@ -4,9 +4,9 @@ import {
   type AuthCallback,
   type GitAuth,
   type HttpClient,
+  type default as index,
   type MessageCallback,
   type ProgressCallback,
-  type default as index,
 } from "isomorphic-git";
 import { type ParsedArgs } from "minimist";
 import { help } from "components/apps/Terminal/functions";
@@ -39,21 +39,22 @@ export const commands: Record<string, string> = {
   version: "Return the version number of isomorphic-git",
 };
 
+type LifnetMode = "auto" | boolean;
 type GitOptions = Record<string, unknown>;
 type GitFunction = (options: GitOptions) => Promise<string | void>;
 
 // Outside LIF, bundlers can provide their own http and https shims.
 const getLifnetHttp = async (
-  lifnet: boolean | null
+  lifnet: LifnetMode
 ): Promise<HttpClient | undefined> => {
-  if (lifnet === false || (lifnet === null && !("$lif" in globalThis))) {
+  if (lifnet === false || (lifnet === "auto" && !("$lif" in globalThis))) {
     return undefined;
   }
 
   try {
     return await import("isomorphic-git/http/node");
   } catch (error) {
-    if (lifnet) throw error;
+    if (lifnet === true) throw error;
     return undefined;
   }
 };
@@ -69,10 +70,10 @@ const processGit = async (
 
   if (command in git) {
     const { default: minimist } = await import("minimist");
-    const { lifnet, username, password, ...cliArgs } = minimist(args, {
+    const { lifnet, password, username, ...cliArgs } = minimist(args, {
       boolean: ["lifnet"],
-      default: { lifnet: null },
-    }) as GitAuth & ParsedArgs;
+      default: { lifnet: "auto" },
+    }) as GitAuth & ParsedArgs & { lifnet: LifnetMode };
     const onAuth: AuthCallback = () => ({ password, username });
     const onMessage: MessageCallback = (message = "") =>
       printLn(`remote: ${message.trim()}`);

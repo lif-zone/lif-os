@@ -6,24 +6,14 @@ on:
 
 jobs:
   test:
-    name: Test LIF
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - name: Setup
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 26.1.0
-          cache: 'npm'
-          cache-dependency-path: '**/package-lock.json'
-      - name: Install
-        run: npm ci --prefer-offline --no-audit --no-fund
-      - name: Test
-        run: npm run test-lif
-      - name: Publish Test Results (Mocha)
-        uses: EnricoMi/publish-unit-test-result-action@v2
-        if: always()
-        with:
-          files: ./test/results.xml
-          comment_mode: always
+          node-version: 24
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - run: yarn playwright install --with-deps chromium
+      - run: yarn test-lif
